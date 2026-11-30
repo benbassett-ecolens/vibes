@@ -14,7 +14,7 @@ interface Preview {
   deals_existing: number
   problems: Array<{ line: number; company: string; problems: string[] }>
 }
-interface Result { deals_created: number; deals_skipped: number; companies_created: number; contacts_created: number; users_created: number; errors: Array<{ line: number; error: string }> }
+interface Result { deals_created: number; deals_updated: number; deals_unchanged: number; deals_skipped: number; companies_created: number; contacts_created: number; users_created: number; errors: Array<{ line: number; error: string }> }
 
 export function ImportCard() {
   const toast = useToast()
@@ -26,6 +26,7 @@ export function ImportCard() {
   const [ownerMap, setOwnerMap] = useState<Record<string, string>>({})
   const [stageMap, setStageMap] = useState<Record<string, string>>({})
   const [leadSource, setLeadSource] = useState('Pipeline sheet')
+  const [existing, setExisting] = useState<'skip' | 'update'>('update')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
   const pipeline = pipelines.find((p) => p.id === pipelineId) ?? pipelines.find((p) => p.is_default) ?? pipelines[0]
@@ -63,9 +64,9 @@ export function ImportCard() {
     }
     setBusy(true)
     try {
-      const r = await api.post<Result>('/api/import/commit', { csv, pipeline_id: pipeline?.id, owner_map: ownerMap, stage_map: stageMap, default_lead_source: leadSource, skip_existing: true })
+      const r = await api.post<Result>('/api/import/commit', { csv, pipeline_id: pipeline?.id, owner_map: ownerMap, stage_map: stageMap, default_lead_source: leadSource, existing })
       setResult(r)
-      toast(`Imported ${r.deals_created} deals`)
+      toast(`Imported ${r.deals_created} new, updated ${r.deals_updated}`)
       await refresh()
     } catch (e) {
       toast((e as Error).message, 'error')
@@ -101,7 +102,7 @@ export function ImportCard() {
             <div className="row wrap small" style={{ gap: 12, marginBottom: 10 }}>
               <span className="badge brand">{preview.total_rows} deal rows</span>
               <span className="badge">{preview.companies_new} new companies · {preview.companies_existing} existing</span>
-              {preview.deals_existing > 0 && <span className="badge warn">{preview.deals_existing} deals already exist (will be skipped)</span>}
+              {preview.deals_existing > 0 && <span className="badge warn">{preview.deals_existing} deals already exist ({existing === 'update' ? 'will be updated from the sheet' : 'will be skipped'})</span>}
               {preview.unmapped_columns.length > 0 && <span className="badge" title={preview.unmapped_columns.join(', ')}>ignored columns: {preview.unmapped_columns.join(', ')}</span>}
             </div>
             <div className="form-grid">
@@ -137,12 +138,16 @@ export function ImportCard() {
                 {preview.problems.length > 10 && <div>…and {preview.problems.length - 10} more</div>}
               </div>
             )}
-            <div className="form-actions"><button className="btn primary" disabled={busy} onClick={commit}>Import {preview.total_rows} deals</button></div>
+            <div className="row wrap" style={{ gap: 12, marginTop: 10 }}>
+              <label className="row small"><input type="radio" checked={existing === 'update'} onChange={() => setExisting('update')} /> Update existing deals from the sheet (stage, close date, value, owner, notes)</label>
+              <label className="row small"><input type="radio" checked={existing === 'skip'} onChange={() => setExisting('skip')} /> Leave existing deals untouched</label>
+            </div>
+            <div className="form-actions"><button className="btn primary" disabled={busy} onClick={commit}>{existing === 'update' ? 'Sync' : 'Import'} {preview.total_rows} deals</button></div>
           </div>
         )}
         {result && (
           <div className={result.errors.length ? 'error-box' : 'badge good'} style={{ marginTop: 10, display: 'block', padding: '8px 12px' }}>
-            Imported {result.deals_created} deals, {result.companies_created} companies, {result.contacts_created} contacts; created {result.users_created} user placeholders; skipped {result.deals_skipped} existing.
+            Imported {result.deals_created} new deals, updated {result.deals_updated} ({result.deals_unchanged} already current), {result.companies_created} new companies, {result.contacts_created} contacts; created {result.users_created} user placeholders{result.deals_skipped ? `; skipped ${result.deals_skipped} existing` : ''}.
             {result.errors.slice(0, 10).map((e) => <div key={e.line}>Row {e.line}: {e.error}</div>)}
           </div>
         )}

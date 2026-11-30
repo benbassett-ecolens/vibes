@@ -183,10 +183,11 @@ export interface ImportOptions {
   /** stage name in file -> stage id (overrides name matching). */
   stageMap: Record<string, string>
   defaultLeadSource: string
-  skipExistingDeals: boolean
+  /** skip: leave deals that already exist untouched; update: the sheet is the source of truth (stage, close date, value, owner, notes, company fields). */
+  existing: 'skip' | 'update'
 }
 
-export interface ImportResult { deals_created: number; deals_skipped: number; companies_created: number; contacts_created: number; users_created: number; errors: Array<{ line: number; error: string }> }
+export interface ImportResult { deals_created: number; deals_updated: number; deals_unchanged: number; deals_skipped: number; companies_created: number; contacts_created: number; users_created: number; errors: Array<{ line: number; error: string }> }
 
 function productFor(products: Product[], bu: string | null): Product | undefined {
   const b = (bu ?? '').toLowerCase()
@@ -196,9 +197,76 @@ function productFor(products: Product[], bu: string | null): Product | undefined
   return find('Core ERP Monthly Retainer')
 }
 
+interface Incoming {
+  stage: Stage
+  amount: number
+  lines: Array<{ product: Product; unit_price: number }>
+  closeDate: string | null
+  closedAt: string | null
+  ownerId: string | null
+  notes: string | null
+  leadSource: string | null
+  contractMonths: number | null
+  companyId: string
+  contactId: string | null
+}
+
+/**
+ * Sync an existing deal from a sheet row. Only fields the sheet carries are touched; a stage change
+ * goes through stage history and closed_at like a board move. Returns the names of changed fields.
+ */
+async function updateExistingDeal(client: pg.PoolClient, dealId: string, inc: Incoming, actorId: string, line: number): Promise<string[]> {
+  const cur = (await one<{ stage_id: string; amount: number; expected_close_date: string | null; owner_id: string | null; description: string | null; lead_source: string | null; contract_months: number | null; company_id: string | null; contact_id: string | null; closed_at: string | null; contract_start_date: string | null }>(
+    `SELECT stage_id, amount::float AS amount, to_char(expected_close_date, 'YYYY-MM-DD') AS expected_close_date, owner_id, description, lead_source, contract_months, company_id, contact_id, closed_at, to_char(contract_start_date, 'YYYY-MM-DD') AS contract_start_date FROM deals WHERE id = $1`,
+    [dealId], client,
+  ))!
+  const changes: Record<string, { from: unknown; to: unknown }> = {}
+  const set: string[] = []
+  const params: unknown[] = [dealId]
+  const put = (col: string, from: unknown, to: unknown) => {
+    params.push(to)
+    set.push(`${col} = $${params.length}`)
+    changes[col] = { from, to }
+  }
+  if (inc.closeDate && inc.closeDate !== cur.expected_close_date) put('expected_close_date', cur.expected_close_date, inc.closeDate)
+  if (inc.ownerId && inc.ownerId !== cur.owner_id) put('owner_id', cur.owner_id, inc.ownerId)
+  if (inc.notes && inc.notes !== cur.description) put('description', cur.description, inc.notes)
+  if (inc.leadSource && inc.leadSource !== cur.lead_source) put('lead_source', cur.lead_source, inc.leadSource)
+  if (inc.contractMonths && inc.contractMonths !== cur.contract_months) put('contract_months', cur.contract_months, inc.contractMonths)
+  if (inc.companyId !== cur.company_id) put('company_id', cur.company_id, inc.companyId)
+  if (inc.contactId && inc.contactId !== cur.contact_id) put('contact_id', cur.contact_id, inc.contactId)
+  const stageChanged = inc.stage.id !== cur.stage_id
+  if (stageChanged) {
+    const enteredAt = inc.closedAt ?? new Date().toISOString()
+    put('stage_id', cur.stage_id, inc.stage.id)
+    params.push(enteredAt); set.push(`stage_entered_at = $${params.length}`)
+    put('closed_at', cur.closed_at, inc.closedAt)
+    if (inc.stage.kind === 'lost') { params.push('Imported'); set.push(`lost_reason = COALESCE(lost_reason, $${params.length})`) }
+    if (inc.stage.kind === 'won' && !cur.contract_start_date && inc.closeDate) put('contract_start_date', null, inc.closeDate)
+    await query('UPDATE deal_stage_history SET exited_at = $2 WHERE deal_id = $1 AND to_stage_id = $3 AND exited_at IS NULL', [dealId, enteredAt, cur.stage_id], client)
+    await query('INSERT INTO deal_stage_history (deal_id, from_stage_id, to_stage_id, changed_by, entered_at) VALUES ($1, $2, $3, $4, $5)', [dealId, cur.stage_id, inc.stage.id, actorId, enteredAt], client)
+  }
+  // Value: replace the product lines when the sheet's first-year value differs from what the deal carries.
+  if (Math.abs(inc.amount - Number(cur.amount)) >= 0.5) {
+    await query('DELETE FROM deal_products WHERE deal_id = $1', [dealId], client)
+    for (const [i, l] of inc.lines.entries()) {
+      await query(
+        `INSERT INTO deal_products (deal_id, product_id, pricing_type, quantity, unit_price, term_months, basis_amount, position) VALUES ($1, $2, $3, 1, $4, 12, 0, $5)`,
+        [dealId, l.product.id, l.product.pricing_type, l.unit_price, i], client,
+      )
+    }
+    put('amount', cur.amount, inc.amount)
+    params.push(inc.lines.length > 0); set.push(`amount_from_products = $${params.length}`)
+  }
+  if (!set.length) return []
+  await query(`UPDATE deals SET ${set.join(', ')} WHERE id = $1`, params, client)
+  await audit(client, { entityType: 'deal', entityId: dealId, action: stageChanged ? 'stage_change' : 'update', actorId, changes: { ...changes, via: 'import', line }, summary: `Synced from sheet (row ${line}): ${Object.keys(changes).join(', ')}` })
+  return Object.keys(changes)
+}
+
 export async function commitImport(csv: string, opts: ImportOptions): Promise<ImportResult> {
   const { rows } = parseDealRows(csv)
-  const result: ImportResult = { deals_created: 0, deals_skipped: 0, companies_created: 0, contacts_created: 0, users_created: 0, errors: [] }
+  const result: ImportResult = { deals_created: 0, deals_updated: 0, deals_unchanged: 0, deals_skipped: 0, companies_created: 0, contacts_created: 0, users_created: 0, errors: [] }
   const { byName: stagesByName } = await resolveStages(rows, opts.pipelineId)
   const stageById = new Map((await query<Stage>('SELECT * FROM stages WHERE pipeline_id = $1', [opts.pipelineId])).map((s) => [s.id, s]))
   const products = await query<Product>('SELECT * FROM products')
@@ -228,22 +296,28 @@ export async function commitImport(csv: string, opts: ImportOptions): Promise<Im
       try {
         const stage = (r.stage && opts.stageMap[r.stage] && stageById.get(opts.stageMap[r.stage])) || (r.stage ? stagesByName.get(norm(r.stage)) : undefined)
         if (!stage) throw new Error(`unknown stage "${r.stage ?? ''}"`)
-        if (opts.skipExistingDeals) {
-          const dup = await one('SELECT 1 FROM deals WHERE lower(title) = $1 AND pipeline_id = $2', [r.title.toLowerCase(), opts.pipelineId], client)
-          if (dup) {
-            result.deals_skipped++
-            continue
-          }
+        const existingDeal = await one<{ id: string }>('SELECT id FROM deals WHERE lower(title) = $1 AND pipeline_id = $2 AND archived_at IS NULL ORDER BY created_at LIMIT 1', [r.title.toLowerCase(), opts.pipelineId], client)
+        if (existingDeal && opts.existing === 'skip') {
+          result.deals_skipped++
+          continue
         }
         const ownerId = r.owner ? ownerIds.get(r.owner) ?? null : null
         // Company
         let company = await one<{ id: string }>('SELECT id FROM companies WHERE lower(name) = $1', [r.company.toLowerCase()], client)
         const companyNotes = [r.bu && `Ecolens BU: ${r.bu}`].filter(Boolean).join('\n') || null
+        const ecosystems = (r.ecosystem ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+        if (company && existingDeal && opts.existing === 'update') {
+          await query(
+            `UPDATE companies SET industry = COALESCE($2, industry), website = COALESCE($3, website), ecosystems = CASE WHEN cardinality($4::text[]) > 0 THEN $4::text[] ELSE ecosystems END,
+               partner_type = COALESCE($5, partner_type), kind = CASE WHEN kind = 'company' AND $6::text <> 'company' THEN $6 ELSE kind END WHERE id = $1`,
+            [company.id, r.industry, r.website, ecosystems, r.partner_type, /VAR/i.test(r.partner_type ?? '') ? 'var' : /^\s*ISV\s*$/i.test(r.partner_type ?? '') ? 'isv' : 'company'],
+            client,
+          )
+        }
         if (!company) {
-          const ecosystems = (r.ecosystem ?? '').split(',').map((x) => x.trim()).filter(Boolean)
           company = (await one<{ id: string }>(
             `INSERT INTO companies (name, industry, website, notes, owner_id, created_by, ecosystems, partner_type, kind) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-            [r.company, r.industry, r.website, companyNotes, ownerId, opts.actorId, ecosystems, r.partner_type, /VAR/i.test(r.partner_type ?? '') ? 'var' : 'company'],
+            [r.company, r.industry, r.website, companyNotes, ownerId, opts.actorId, ecosystems, r.partner_type, /VAR/i.test(r.partner_type ?? '') ? 'var' : /^\s*ISV\s*$/i.test(r.partner_type ?? '') ? 'isv' : 'company'],
             client,
           ))!
           result.companies_created++
@@ -278,6 +352,12 @@ export async function commitImport(csv: string, opts: ImportOptions): Promise<Im
         const lineTotal = lines.reduce((s, l) => s + (l.product.pricing_type === 'monthly' ? l.unit_price * 12 : l.unit_price), 0)
         const amount = lines.length ? Math.round(lineTotal * 100) / 100 : (r.amount ?? 0)
         const dealType = ['new_business', 'renewal', 'upsell'].includes((r.deal_type ?? '').toLowerCase().replace(' ', '_')) ? r.deal_type!.toLowerCase().replace(' ', '_') : 'new_business'
+        if (existingDeal) {
+          const changed = await updateExistingDeal(client, existingDeal.id, { stage, amount, lines, closeDate, closedAt, ownerId, notes: r.notes, leadSource: r.lead_source, contractMonths: r.contract_months, companyId: company.id, contactId }, opts.actorId, r.line)
+          if (changed.length) result.deals_updated++
+          else result.deals_unchanged++
+          continue
+        }
         const d = (await one<{ id: string }>(
           `INSERT INTO deals (title, pipeline_id, stage_id, amount, amount_from_products, company_id, contact_id, owner_id, expected_close_date, closed_at, lost_reason, lead_source, deal_type, contract_months, contract_start_date, description, created_by, stage_entered_at, created_at, position)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($10, now()), LEAST(COALESCE($10, now()), now()), (SELECT COALESCE(MAX(position), 0) + 1 FROM deals WHERE stage_id = $3)) RETURNING id`,
@@ -298,7 +378,7 @@ export async function commitImport(csv: string, opts: ImportOptions): Promise<Im
         result.errors.push({ line: r.line, error: (e as Error).message })
       }
     }
-    if (result.errors.length && result.deals_created === 0) throw new Error(`Nothing imported: ${result.errors[0].error} (row ${result.errors[0].line})`)
+    if (result.errors.length && result.deals_created === 0 && result.deals_updated === 0 && result.deals_unchanged === 0) throw new Error(`Nothing imported: ${result.errors[0].error} (row ${result.errors[0].line})`)
   })
   return result
 }

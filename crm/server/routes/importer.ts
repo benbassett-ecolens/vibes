@@ -34,6 +34,7 @@ importRouter.post(
         stage_map: z.record(z.string().uuid()).optional(),
         default_lead_source: z.string().trim().min(1).max(120).optional(),
         skip_existing: z.boolean().optional(),
+        existing: z.enum(['skip', 'update']).optional(),
       }),
       req.body,
     )
@@ -43,7 +44,7 @@ importRouter.post(
       ownerMap: b.owner_map ?? {},
       stageMap: b.stage_map ?? {},
       defaultLeadSource: b.default_lead_source ?? 'Import',
-      skipExistingDeals: b.skip_existing ?? true,
+      existing: b.existing ?? (b.skip_existing === false ? 'update' : 'skip'),
     })
     res.json(result)
   }),

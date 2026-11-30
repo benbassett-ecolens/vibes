@@ -214,6 +214,14 @@ a deal has any line, its amount is derived from the lines and the Amount field b
 
 ## Importing deals
 
+Re-importing the same sheet is a **sync**: with *Update existing deals from the sheet* selected
+(the default), a row whose deal already exists (matched by name within the pipeline) updates its
+stage (through stage history, with close date and lost reason), expected close date, first-year
+value and product lines, owner, lead source, contract length, notes and company fields; rows that
+match nothing create deals as before; deals the sheet no longer lists are left alone. Each change is
+audited as "Synced from sheet (row N)". *Leave existing deals untouched* restores the old skip
+behaviour.
+
 Settings → **Import deals from CSV** (admins). Export the pipeline sheet with File → Download →
 CSV and upload it. Columns are matched by header name; the Ecolens pipeline sheet's columns
 (Director/CPM, Prospect Name, Function, Ecolens BU, ISV/VAR/Other, Ecosystem, Retainer ACV,
