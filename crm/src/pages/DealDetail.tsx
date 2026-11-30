@@ -7,6 +7,7 @@ import { useRefData } from '../refdata'
 import { ActivityComposer } from '../components/ActivityComposer'
 import { DealForm } from '../components/Forms'
 import { Timeline } from '../components/Timeline'
+import { NextSteps } from '../components/NextSteps'
 import { DealProducts } from '../components/DealProducts'
 import { DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { ApiError } from '../api'
@@ -139,10 +140,8 @@ export function DealDetail() {
 
         <div className="detail-layout">
           <div className="grid" style={{ gap: 16 }}>
-            {d.stage_kind === 'open' && !d.next_activity_at && (
-              <div className="error-box row"><span className="grow">No next activity is scheduled on this deal. Add a task or meeting below so it does not go stale.</span></div>
-            )}
             <ActivityComposer dealId={d.id} contactId={d.contact_id ?? undefined} companyId={d.company_id ?? undefined} onCreated={refreshAll} />
+            <NextSteps dealId={d.id} contactId={d.contact_id} companyId={d.company_id} onChanged={refreshAll} />
             <DealProducts dealId={d.id} currency={d.currency} onChanged={refreshAll} />
             <div className="card">
               <div className="card-h"><h2>Timeline</h2><span className="muted small right">Every change, stamped</span></div>
@@ -168,7 +167,6 @@ export function DealDetail() {
                   <dt>Expected close</dt><dd className={closeOverdue ? 'error' : ''}>{fmtDate(d.expected_close_date)}{d.expected_close_date && d.stage_kind === 'open' && <span className="small"> ({closeOverdue ? 'overdue, ' : ''}{relative(d.expected_close_date)})</span>}</dd>
                   {d.lost_reason && <><dt>Lost reason</dt><dd>{d.lost_reason}</dd></>}
                   {d.lead_source && <><dt>Lead source</dt><dd>{d.lead_source}</dd></>}
-                  <dt>Next activity</dt><dd>{d.next_activity_at ? <span className={(d.overdue_task_count ?? 0) > 0 ? 'error' : ''}>{fmtDateTime(d.next_activity_at)}</span> : <span className="muted">none scheduled</span>}</dd>
                   <dt>Last activity</dt><dd>{d.last_activity_at ? fmtDateTime(d.last_activity_at) : <span className="muted">never</span>}</dd>
                   <dt>Created</dt><dd>{fmtDateTime(d.created_at)}</dd>
                   <dt>Updated</dt><dd>{fmtDateTime(d.updated_at)}</dd>

@@ -5,7 +5,6 @@ import { one, pool, query, withTransaction } from '../db.js'
 import { requireAdmin } from '../auth.js'
 import { badRequest, notFound, parse, parsePaging, parseSort, wrap } from '../http.js'
 import { computeFees, periodFor } from '../outcomes/fees.js'
-import { parseOutcomeWorkbook } from '../outcomes/importer.js'
 import type { ClientTerms, Outcome, OutcomeClient } from '../../shared/types.js'
 
 export const outcomesRouter = Router()
@@ -259,50 +258,5 @@ outcomesRouter.get(
   wrap(async (req, res) => {
     const items = await query('SELECT l.id, l.action, l.changes, l.summary, l.created_at, u.name AS actor_name FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id WHERE l.entity_type = $1 AND l.entity_id = $2 ORDER BY l.created_at DESC LIMIT 100', ['outcome', String(req.params.id)])
     res.json({ items })
-  }),
-)
-
-// ---------- workbook import ----------
-
-const importSchema = z.object({ client_company_id: z.string().uuid(), file_base64: z.string().min(10), filename: z.string().max(200).optional() })
-
-outcomesRouter.post(
-  '/import/preview',
-  requireAdmin,
-  wrap(async (req, res) => {
-    const body = parse(importSchema, req.body)
-    const parsed = parseOutcomeWorkbook(Buffer.from(body.file_base64, 'base64'))
-    const partners = await query<{ id: string; name: string }>(`SELECT id, name FROM companies WHERE archived_at IS NULL AND kind <> 'company'`)
-    const match = (n: string | null) => (n ? partners.find((p) => p.name.toLowerCase() === n.toLowerCase()) ?? null : null)
-    res.json({ ...parsed, rows: parsed.rows.map((r) => ({ ...r, partner_company_id: match(r.partner_name)?.id ?? null })) })
-  }),
-)
-
-outcomesRouter.post(
-  '/import/commit',
-  requireAdmin,
-  wrap(async (req, res) => {
-    const body = parse(importSchema.extend({ rows: z.array(z.object({ partner_company_id: z.string().uuid().nullable().optional(), partner_name: z.string().nullable(), customer_name: z.string().min(1), product: z.string().nullable(), sql_at: dateStr.nullable(), won_at: dateStr.nullable(), lost_at: dateStr.nullable(), lcv_reported: z.number().nullable(), sql_fee: z.number().nullable(), win_fee: z.number().nullable(), notes: z.string().nullable(), status: z.enum(['submitted', 'accepted', 'declined']) })).optional() }), req.body)
-    const rows: Array<{ partner_company_id?: string | null; partner_name: string | null; customer_name: string; product: string | null; sql_at: string | null; won_at: string | null; lost_at: string | null; lcv_reported: number | null; sql_fee: number | null; win_fee: number | null; notes: string | null; status: 'submitted' | 'accepted' | 'declined' }> =
-      body.rows ?? parseOutcomeWorkbook(Buffer.from(body.file_base64, 'base64')).rows
-    const terms = (await loadTerms(body.client_company_id)) ?? { sql_fee: 0, win_pct: 0 }
-    let created = 0, skipped = 0
-    await withTransaction(async (client) => {
-      for (const r of rows) {
-        if (!r.sql_at && !r.won_at && !r.lost_at) { skipped++; continue }
-        const dup = await one('SELECT 1 FROM outcomes WHERE client_company_id = $1 AND lower(customer_name) = $2 AND COALESCE(sql_at, won_at, lost_at) = COALESCE($3::date, $4::date, $5::date) AND archived_at IS NULL', [body.client_company_id, r.customer_name.toLowerCase(), r.sql_at, r.won_at, r.lost_at], client)
-        if (dup) { skipped++; continue }
-        const manual = r.sql_fee !== null || r.win_fee !== null
-        const f = manual ? { sql_fee: r.sql_fee ?? 0, win_fee: r.win_fee ?? 0 } : computeFees({ ...r, lcv_accepted: null }, terms as never)
-        await query(
-          `INSERT INTO outcomes (client_company_id, partner_company_id, partner_name, customer_name, product, sql_at, won_at, lost_at, lcv_reported, sql_fee, win_fee, fees_manual, status, period, notes, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-          [body.client_company_id, r.partner_company_id ?? null, r.partner_name, r.customer_name, r.product, r.sql_at, r.won_at, r.lost_at, r.lcv_reported, f.sql_fee, f.win_fee, manual, r.status, periodFor(r), r.notes, req.user.id], client,
-        )
-        created++
-      }
-      await audit(client, { entityType: 'company', entityId: body.client_company_id, action: 'update', actorId: req.user.id, changes: { outcomes_imported: created, file: body.filename ?? null }, summary: `Imported ${created} outcomes from ${body.filename ?? 'a workbook'}` })
-    })
-    res.json({ created, skipped })
   }),
 )

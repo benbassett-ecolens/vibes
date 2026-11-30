@@ -14,12 +14,13 @@ export function CompaniesPage() {
   const [q, setQ] = useState('')
   const dq = useDebounced(q)
   const [owner, setOwner] = useState<string | null>(null)
+  const [kind, setKind] = useState('all')
   const [offset, setOffset] = useState(0)
   const [creating, setCreating] = useState(false)
-  useEffect(() => setOffset(0), [dq, owner, sort, dir])
-  const { data, loading } = useQuery(() => api.get<Paged<Company>>(`/api/companies${qs({ q: dq, owner_id: owner, sort, dir, limit: 50, offset })}`), [dq, owner, sort, dir, offset])
+  useEffect(() => setOffset(0), [dq, owner, kind, sort, dir])
+  const { data, loading } = useQuery(() => api.get<Paged<Company>>(`/api/companies${qs({ q: dq, owner_id: owner, kind, sort, dir, limit: 50, offset })}`), [dq, owner, kind, sort, dir, offset])
   const columns: Column<Company>[] = [
-    { key: 'name', label: 'Company', sortable: true, render: (c) => <strong>{c.name}</strong> },
+    { key: 'name', label: 'Company', sortable: true, render: (c) => <><strong>{c.name}</strong>{c.kind !== 'company' && <span className="badge" style={{ marginLeft: 6 }}>{c.kind.toUpperCase()}</span>}</> },
     { key: 'industry', label: 'Industry', sortable: true, render: (c) => c.industry ?? <span className="muted">—</span> },
     { key: 'domain', label: 'Domain', render: (c) => c.domain ?? <span className="muted">—</span> },
     { key: 'ecosystems', label: 'Ecosystems', render: (c) => <span className="small">{c.ecosystems?.join(', ') || <span className="muted">—</span>}</span> },
@@ -40,6 +41,13 @@ export function CompaniesPage() {
         <div className="toolbar">
           <input className="input search" placeholder="Search name, domain, industry…" value={q} onChange={(e) => setQ(e.target.value)} />
           <OwnerSelect value={owner} onChange={setOwner} allowAll />
+          <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} title="Record type">
+            <option value="all">All records</option>
+            <option value="company">Customers and prospects only</option>
+            <option value="var">VARs</option>
+            <option value="erp">ERPs</option>
+            <option value="isv">ISVs</option>
+          </select>
           <a className="btn sm right" href="/api/export/companies.csv" download>⤓ Export CSV</a>
         </div>
         <div className="table-wrap">

@@ -178,12 +178,14 @@ Fees follow the terms unless a row is marked hand-typed; a declined outcome earn
 fee uses the accepted LCV when the client adjusted it. Everything is editable because clients
 challenge these, and every edit is audited, visible as History on the row. Quick-add logs an SQL or
 win in one line. The **Monthly statement** view totals accepted and adjusted outcomes per client for
-a billing month, with a CSV export to send for approval. The **Import** card reads the "<Client> -
-Outcome Tracking" workbooks (one tab per month, drifting headers, totals rows), keeps fees as
-invoiced, flags declined rows from the notes, and skips duplicates. None of this touches deals,
-the board, or pipeline reports.
+a billing month, with a CSV export to send for approval. Clients are added by hand (+ Client: an
+existing company or a new one) and their terms typed in; the signed agreements' terms were seeded
+once by migration 019. None of this touches deals, the board, or pipeline reports.
 
 ## Organization chart
+
+The Companies tab lists every record of every kind (customers and prospects, VARs, ERPs, ISVs) with
+a type filter; the VAR, ERP and ISV tabs are filtered views of the same records.
 
 Every company and VAR page has an **Organization** card: a top-down chart of its contacts built from
 `contacts.reports_to_id`, with each person's title, department and role in the buying decision

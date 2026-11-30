@@ -198,58 +198,51 @@ function QuickAdd({ clients, defaultClient, onAdded }: { clients: OutcomeClient[
   )
 }
 
-// ---------- import ----------
+// ---------- add client: an existing company, or a brand-new one ----------
 
-interface ImportRow { sheet: string; line: number; partner_name: string | null; partner_company_id: string | null; customer_name: string; product: string | null; sql_at: string | null; won_at: string | null; lost_at: string | null; lcv_reported: number | null; sql_fee: number | null; win_fee: number | null; notes: string | null; status: 'submitted' | 'accepted' | 'declined' }
-
-function ImportCard({ clients, onDone }: { clients: OutcomeClient[]; onDone: () => void }) {
+function AddClientModal({ onClose, onPicked }: { onClose: () => void; onPicked: (id: string, name: string) => void }) {
   const toast = useToast()
-  const [client, setClient] = useState('')
-  const [file, setFile] = useState<{ name: string; b64: string } | null>(null)
-  const [preview, setPreview] = useState<{ rows: ImportRow[]; sheets: string[]; skipped: number } | null>(null)
+  const { user } = useAuth()
+  const [mode, setMode] = useState<'existing' | 'new'>('existing')
+  const [name, setName] = useState('')
+  const [website, setWebsite] = useState('')
   const [busy, setBusy] = useState(false)
-  const onFile = (f?: File) => {
-    if (!f) return
-    const r = new FileReader()
-    r.onload = () => setFile({ name: f.name, b64: String(r.result).split(',')[1] ?? '' })
-    r.readAsDataURL(f)
-    setPreview(null)
-  }
-  const run = async () => {
-    if (!client || !file) return
-    setBusy(true)
-    try { setPreview(await api.post('/api/outcomes/import/preview', { client_company_id: client, file_base64: file.b64, filename: file.name })) } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
-  }
-  const commit = async () => {
-    if (!client || !file || !preview) return
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return
     setBusy(true)
     try {
-      const r = await api.post<{ created: number; skipped: number }>('/api/outcomes/import/commit', { client_company_id: client, file_base64: file.b64, filename: file.name, rows: preview.rows })
-      toast(`Imported ${r.created} outcomes (${r.skipped} skipped as duplicates or empty)`)
-      setPreview(null); setFile(null); onDone()
-    } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
+      const c = await api.post<Company>('/api/companies', { name: name.trim(), website: website.trim() || null, owner_id: user?.id })
+      onPicked(c.id, c.name)
+    } catch (err) {
+      toast((err as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
   }
   return (
-    <div className="card" style={{ marginTop: 16 }}>
-      <div className="card-h"><h2>Import an Outcome Tracking workbook</h2><span className="muted small right">one tab per month, as in the Drive folder · duplicates are skipped</span></div>
-      <div className="card-b">
-        <div className="row wrap" style={{ gap: 8 }}>
-          <select className="select" value={client} onChange={(e) => setClient(e.target.value)}><option value="">Client…</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <label className="btn">{file ? file.name : 'Choose .xlsx'}<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style={{ display: 'none' }} onChange={(e) => onFile(e.target.files?.[0])} /></label>
-          <button className="btn primary" disabled={!client || !file || busy} onClick={run}>Preview</button>
-        </div>
-        {preview && (
-          <div style={{ marginTop: 12 }}>
-            <div className="small muted" style={{ marginBottom: 6 }}>{preview.rows.length} rows from {preview.sheets.length} tabs ({preview.sheets.join(', ')}){preview.skipped ? ` · ${preview.skipped} rows without a customer skipped` : ''}. Fees found in the sheet are kept as typed; rows without fees use the client's terms.</div>
-            <table className="table small">
-              <thead><tr><th>Tab</th><th>Partner</th><th>Customer</th><th>Product</th><th>SQL</th><th>Win</th><th>Lost</th><th className="num">LCV</th><th className="num">SQL fee</th><th className="num">Win fee</th><th>Status</th><th>Notes</th></tr></thead>
-              <tbody>{preview.rows.map((r, i) => <tr key={i}><td>{r.sheet}</td><td>{r.partner_name ?? '—'}{r.partner_company_id && <span className="badge good" style={{ marginLeft: 4 }}>linked</span>}</td><td>{r.customer_name}</td><td>{r.product ?? '—'}</td><td>{fmtDate(r.sql_at)}</td><td>{fmtDate(r.won_at)}</td><td>{fmtDate(r.lost_at)}</td><td className="num">{r.lcv_reported === null ? '—' : money(r.lcv_reported)}</td><td className="num">{r.sql_fee === null ? '—' : money(r.sql_fee)}</td><td className="num">{r.win_fee === null ? '—' : money(r.win_fee)}</td><td><span className={`badge ${STATUS_CLASS[r.status]}`}>{STATUS_LABEL[r.status]}</span></td><td className="muted">{r.notes}</td></tr>)}</tbody>
-            </table>
-            <div className="form-actions"><button className="btn primary" disabled={busy} onClick={commit}>Import {preview.rows.length} outcomes</button></div>
-          </div>
-        )}
+    <Modal title="Add a client" onClose={onClose}>
+      <div className="seg" style={{ marginBottom: 12 }}>
+        <button className={mode === 'existing' ? 'active' : ''} onClick={() => setMode('existing')}>Existing company</button>
+        <button className={mode === 'new' ? 'active' : ''} onClick={() => setMode('new')}>New company</button>
       </div>
-    </div>
+      {mode === 'existing' ? (
+        <>
+          <p className="small muted" style={{ marginBottom: 10 }}>Pick the company Ecolens works for. You will set its fee terms next.</p>
+          <CompanyPicker value={null} onChange={(id, c) => { if (id && c) onPicked(id, c.name) }} />
+          <div className="form-actions"><button className="btn" onClick={onClose}>Cancel</button></div>
+        </>
+      ) : (
+        <form onSubmit={create}>
+          <p className="small muted" style={{ marginBottom: 10 }}>Creates the company record and then asks for its fee terms.</p>
+          <div className="form-grid">
+            <Field label="Company name" span2><input className="input" required autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Website" span2><input className="input" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://" /></Field>
+          </div>
+          <div className="form-actions"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !name.trim()}>Create and set terms</button></div>
+        </form>
+      )}
+    </Modal>
   )
 }
 
@@ -312,7 +305,7 @@ export function OutcomesPage() {
 
         {clients.data && !clients.data.length && (
           <div className="card pad" style={{ marginBottom: 16 }}>
-            <strong>No clients yet.</strong> <span className="muted">Click + Client, pick the company you work for (for example Fazeshift), set its SQL fee and win percentage, then log outcomes or import its Outcome Tracking workbook.</span>
+            <strong>No clients yet.</strong> <span className="muted">Click + Client, pick the company you work for (for example Fazeshift), set its SQL fee and win percentage, then log outcomes with the form below.</span>
           </div>
         )}
 
@@ -345,7 +338,6 @@ export function OutcomesPage() {
                 </tbody>
               </table>
             </div>
-            {isAdmin && (clients.data?.length ?? 0) > 0 && <ImportCard clients={clients.data ?? []} onDone={refreshAll} />}
           </>
         )}
 
@@ -376,13 +368,7 @@ export function OutcomesPage() {
       </div>
       {editing && <OutcomeModal outcome={editing} clients={clients.data ?? []} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refreshAll() }} />}
       {terms && <TermsModal client={terms} onClose={() => setTerms(null)} onSaved={() => { setTerms(null); refreshAll() }} />}
-      {adding && (
-        <Modal title="Add a client" onClose={() => setAdding(false)}>
-          <p className="small muted" style={{ marginBottom: 10 }}>Pick the company Ecolens works for. You will set its fee terms next.</p>
-          <CompanyPicker value={null} onChange={(id, c) => { if (id && c) { setAdding(false); setTerms({ id, name: c.name }); setParam('client', id) } }} />
-          <div className="form-actions"><button className="btn" onClick={() => setAdding(false)}>Cancel</button></div>
-        </Modal>
-      )}
+      {adding && <AddClientModal onClose={() => setAdding(false)} onPicked={(id, name) => { setAdding(false); setTerms({ id, name }); setParam('client', id) }} />}
       {clients.data && !clients.data.length && !isAdmin && <div className="muted small" style={{ padding: 16 }}>An admin needs to add the first client.</div>}
     </>
   )
