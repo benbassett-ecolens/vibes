@@ -9,7 +9,7 @@ import { Timeline } from '../components/Timeline'
 import { ConfirmButton, useToast } from '../components/ui'
 import { NewsCard } from '../components/News'
 import { OrgChart } from '../components/OrgChart'
-import type { Activity, AuditEntry, Company, Contact, Deal, Paged, TimelineItem } from '../../shared/types'
+import type { Activity, AuditEntry, Company, Contact, Deal, Paged, TimelineItem , OutcomeClient } from '../../shared/types'
 import { COMPANY_KIND_LABEL } from '../../shared/types'
 
 export function CompanyDetail() {
@@ -20,6 +20,7 @@ export function CompanyDetail() {
   const deals = useQuery(() => api.get<Paged<Deal>>(`/api/deals${qs({ company_id: id, sort: 'updated_at', dir: 'desc', limit: 100 })}`), [id])
   const activities = useQuery(() => api.get<Paged<Activity>>(`/api/activities${qs({ company_id: id, limit: 200 })}`), [id])
   const audit = useQuery(() => api.get<{ items: AuditEntry[] }>(`/api/audit${qs({ entity_type: 'company', entity_id: id, limit: 100 })}`), [id])
+  const outcomes = useQuery(() => api.get<{ items: OutcomeClient[] }>('/api/outcomes/clients').then((r) => r.items.find((c) => c.id === id) ?? null), [id])
   const [editing, setEditing] = useState(false)
   const [newDeal, setNewDeal] = useState(false)
   const [newContact, setNewContact] = useState(false)
@@ -81,6 +82,18 @@ export function CompanyDetail() {
               {c.notes && <p className="small" style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}>{c.notes}</p>}
             </div>
           </div>
+          {outcomes.data && (
+            <div className="card">
+              <div className="card-h"><h2>Outcomes for this client</h2><Link className="small right" to={`/outcomes?client=${c.id}`}>open</Link></div>
+              <div className="card-b">
+                <dl className="kv">
+                  <dt>Terms</dt><dd>{outcomes.data.sql_fee === null ? '—' : `${money(outcomes.data.sql_fee)} per SQL · ${outcomes.data.win_pct}% per win`}</dd>
+                  <dt>SQLs / wins</dt><dd>{outcomes.data.sql_count} / {outcomes.data.win_count}</dd>
+                  <dt>Fees to date</dt><dd>{money(outcomes.data.fees_total)}{outcomes.data.fees_uninvoiced > 0 && <span className="muted small"> · {money(outcomes.data.fees_uninvoiced)} not yet invoiced</span>}</dd>
+                </dl>
+              </div>
+            </div>
+          )}
           <div className="card">
             <div className="card-h"><h2>Deals</h2><span className="muted small right">{deals.data?.total ?? 0}</span></div>
             <div className="card-b" style={{ padding: 0 }}>

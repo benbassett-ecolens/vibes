@@ -13,6 +13,7 @@ import { ContactsPage } from './pages/Contacts'
 import { ContactDetail } from './pages/ContactDetail'
 import { CompaniesPage } from './pages/Companies'
 import { PartnersPage } from './pages/Partners'
+import { OutcomesPage } from './pages/Outcomes'
 import { CompanyDetail } from './pages/CompanyDetail'
 import { ActivitiesPage } from './pages/Activities'
 import { ReportsPage } from './pages/Reports'
@@ -21,6 +22,7 @@ import { SettingsPage } from './pages/Settings'
 const NAV = [
   { to: '/', label: 'Dashboard', ico: '◎', end: true },
   { to: '/deals', label: 'Deals', ico: '▦' },
+  { to: '/outcomes', label: 'Outcomes', ico: '★' },
   { to: '/contacts', label: 'Contacts', ico: '◉' },
   { to: '/companies', label: 'Companies', ico: '▣' },
   { to: '/vars', label: 'VARs', ico: '◈' },
@@ -109,6 +111,7 @@ function Shell() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/deals" element={<DealsPage />} />
             <Route path="/deals/:id" element={<DealDetail />} />
+            <Route path="/outcomes" element={<OutcomesPage />} />
             <Route path="/contacts" element={<ContactsPage />} />
             <Route path="/contacts/:id" element={<ContactDetail />} />
             <Route path="/companies" element={<CompaniesPage />} />

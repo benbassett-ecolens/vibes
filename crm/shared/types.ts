@@ -570,3 +570,67 @@ export interface PreviousPeriod {
   renewal_win_rate: number | null
   mrr: number
 }
+
+// ---- Outcomes (what Ecolens wins for its clients) ----
+
+export type OutcomeStatus = 'submitted' | 'accepted' | 'adjusted' | 'declined' | 'invoiced' | 'paid'
+export const OUTCOME_STATUSES: OutcomeStatus[] = ['submitted', 'accepted', 'adjusted', 'declined', 'invoiced', 'paid']
+
+export interface ClientTerms {
+  company_id: string
+  sql_fee: number
+  win_pct: number
+  notes: string | null
+  effective_from: string | null
+  updated_at: string
+}
+
+export interface Outcome {
+  id: string
+  client_company_id: string
+  client_name?: string
+  partner_company_id: string | null
+  partner_record_name?: string | null
+  partner_name: string | null
+  customer_name: string
+  product: string | null
+  sql_at: string | null
+  won_at: string | null
+  lost_at: string | null
+  lcv_reported: number | null
+  lcv_accepted: number | null
+  sql_fee: number
+  win_fee: number
+  total_fee?: number
+  fees_manual: boolean
+  status: OutcomeStatus
+  decided_by: string | null
+  decided_at: string | null
+  period: string
+  invoice_ref: string | null
+  notes: string | null
+  created_by: string | null
+  created_by_name?: string | null
+  created_at: string
+  updated_at: string
+  archived_at: string | null
+}
+
+export interface OutcomeClient {
+  id: string
+  name: string
+  kind: CompanyKind
+  sql_fee: number | null
+  win_pct: number | null
+  outcome_count: number
+  sql_count: number
+  win_count: number
+  fees_total: number
+  fees_uninvoiced: number
+}
+
+export interface OutcomeStatement {
+  month: string
+  items: Outcome[]
+  clients: Array<{ client_id: string; client_name: string; sql_count: number; win_count: number; lcv: number; sql_fees: number; win_fees: number; total: number; declined: number }>
+}

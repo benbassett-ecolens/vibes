@@ -164,6 +164,25 @@ recent activity with tap-to-complete) and **New contact**. The site is installab
 manifest and a small service worker cache the app shell, so Add to Home Screen gives a one-tap
 icon that opens straight to `/m`. API calls are never cached and nothing is queued offline.
 
+## Outcomes (what Ecolens wins for its clients)
+
+Ecolens sells as its clients' sales team, so the SQLs and wins it produces for a client are tracked
+apart from the Ecolens pipeline, under **Outcomes** in the sidebar. A client is any company with
+**terms**: a fee per accepted SQL and a win percentage of accepted LCV (admins set and change them;
+every client's are different). An outcome is one customer of the client, the partner it came
+through (linked to a VAR/ERP/ISV record when the name matches), its product, SQL / win / lost
+dates, LCV as reported and as accepted, computed fees, a status (submitted, accepted, adjusted,
+declined, invoiced, paid), who at the client decided and when, the billing month, and notes.
+
+Fees follow the terms unless a row is marked hand-typed; a declined outcome earns nothing; the win
+fee uses the accepted LCV when the client adjusted it. Everything is editable because clients
+challenge these, and every edit is audited, visible as History on the row. Quick-add logs an SQL or
+win in one line. The **Monthly statement** view totals accepted and adjusted outcomes per client for
+a billing month, with a CSV export to send for approval. The **Import** card reads the "<Client> -
+Outcome Tracking" workbooks (one tab per month, drifting headers, totals rows), keeps fees as
+invoiced, flags declined rows from the notes, and skips duplicates. None of this touches deals,
+the board, or pipeline reports.
+
 ## Organization chart
 
 Every company and VAR page has an **Organization** card: a top-down chart of its contacts built from
