@@ -40,8 +40,8 @@ export function Dashboard() {
       <div className="topbar"><h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, {user?.name.split(' ')[0]}</h1></div>
       <div className="content">
         <div className="grid c4" style={{ marginBottom: 16 }}>
-          <Stat label="Open pipeline" value={compactMoney(s?.open_value)} sub={s ? `${s.open_deals} deals · ${compactMoney(s.weighted_value)} weighted` : '…'} />
-          <Stat label="Won (last 6 months)" value={compactMoney(s?.won_value)} sub={s ? `${s.won_deals} deals · win rate ${pct(s.win_rate)}` : '…'} />
+          <Stat label="Open retainers" value={compactMoney(s?.open_retainer_value)} sub={s ? `${s.open_deals} deals · ${compactMoney(s.weighted_retainer_value)} weighted · variables left out` : '…'} />
+          <Stat label="Won retainers (last 6 months)" value={compactMoney(s?.won_retainer_value)} sub={s ? `${s.won_deals} deals · win rate ${pct(s.win_rate)}` : '…'} />
           <Stat label="Avg deal size" value={money(s?.avg_deal_size)} sub={s?.avg_cycle_days ? `${Math.round(s.avg_cycle_days)}-day avg cycle` : 'no closed deals yet'} />
           <Stat label="My open tasks" value={myTasks.data?.total ?? '…'} sub={overdue.data ? <span className={overdue.data.total ? 'error' : ''}>{overdue.data.total} overdue</span> : '…'} />
         </div>

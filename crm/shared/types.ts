@@ -139,6 +139,8 @@ export interface Deal {
   next_activity_at?: string | null
   next_activity_subject?: string | null
   stage_color?: string | null
+  retainer_amount?: number
+  weighted_retainer_amount?: number
   overdue_task_count?: number
   open_task_count?: number
   weighted_amount?: number
@@ -475,6 +477,9 @@ export interface ReportSummary {
   open_deals: number
   open_value: number
   weighted_value: number
+  open_retainer_value: number // monthly retainer lines × 12 on open deals; variables left out
+  weighted_retainer_value: number
+  won_retainer_value: number
   won_deals: number
   won_value: number
   lost_deals: number

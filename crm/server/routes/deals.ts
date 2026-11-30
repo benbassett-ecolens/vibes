@@ -63,6 +63,9 @@ const SORTS: Record<string, string> = {
   updated_at: 'd.updated_at',
 }
 
+/** First-year retainer value: the deal's monthly product lines × 12. Variable lines (one-time, % of basis) are left out. A deal with no lines falls back to its typed amount. */
+export const RETAINER_SQL = `COALESCE((SELECT SUM(CASE WHEN dp.pricing_type = 'monthly' THEN dp.quantity * dp.unit_price * 12 ELSE 0 END) FROM deal_products dp WHERE dp.deal_id = d.id), d.amount)`
+
 export const DEAL_SELECT = `
   SELECT d.*, s.name AS stage_name, s.kind AS stage_kind, s.probability, s.rot_after_days,
     co.name AS company_name, co.ecosystems AS company_ecosystems, co.partner_type AS company_partner_type, o.name AS owner_name,
@@ -78,6 +81,8 @@ export const DEAL_SELECT = `
                                               ELSE dp.quantity * dp.unit_price END), 0)
        FROM deal_products dp WHERE dp.deal_id = d.id) AS contract_value,
     (SELECT MIN(a.due_at) FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL) AS next_activity_at,
+    ${RETAINER_SQL} AS retainer_amount,
+    ROUND(${RETAINER_SQL} * s.probability / 100.0, 2) AS weighted_retainer_amount,
     (SELECT a.subject FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL ORDER BY a.due_at LIMIT 1) AS next_activity_subject,
     s.color AS stage_color,
     (SELECT COUNT(*)::int FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL AND a.due_at < now()) AS overdue_task_count,

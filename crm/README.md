@@ -197,9 +197,20 @@ offenders), then the original stage, month, forecast, funnel, lost reason, leade
 activity, deal type, overdue, product and rotting sections. Cycle lengths of zero (imported
 closed deals whose creation date equals their close date) are treated as unknown.
 
+## Roles
+
+Two roles. **Admins** (Ben, David and Max, set by migration 017) manage products, pipelines and
+stages, imports, Start fresh, and other users' roles. **Members** are everyone else who signs in with
+an ecolens.io account; they see and edit every deal, contact and company. Admins change roles in
+Settings → Users. `ADMIN_EMAILS` only seeds the role the first time an address signs in; after that
+the Settings page is the source of truth.
+
 ## Products & deal value
 
-Settings → Products. The deal's **amount is its first-year value**, computed from its product lines:
+Settings → Products (admins only). The deal's **amount is its first-year value**, computed from its product lines.
+The board column totals and the dashboard tiles show the **retainer value** instead: monthly lines
+× 12, with variable lines (one-time and % of basis) left out; a deal with no product lines counts
+its typed amount. Reports keep the full first-year value.
 
 | Type | First-year value | Contract value |
 | --- | --- | --- |

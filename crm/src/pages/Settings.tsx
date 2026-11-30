@@ -293,7 +293,7 @@ export function SettingsPage() {
           </div>
 
           <div className="card">
-            <div className="card-h"><h2>Users</h2><span className="muted small right">anyone with an ecolens.io Google account is added on first sign-in</span></div>
+            <div className="card-h"><h2>Users</h2><span className="muted small right">anyone with an ecolens.io Google account is added on first sign-in as a member · admins manage products, pipelines, imports and roles</span></div>
             <table className="table">
               <thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th>Status</th>{isAdmin && <th />}</tr></thead>
               <tbody>

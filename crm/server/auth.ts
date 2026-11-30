@@ -117,10 +117,9 @@ export async function upsertUserOnLogin(identity: VerifiedIdentity): Promise<Use
   const isAdmin = config.adminEmails.includes(identity.email)
   const user = existing
     ? (await one<User>(
-        `UPDATE users SET name = COALESCE(NULLIF($2, ''), name), picture_url = COALESCE($3, picture_url), last_login_at = now(),
-           role = CASE WHEN $4::boolean THEN 'admin' ELSE role END
+        `UPDATE users SET name = COALESCE(NULLIF($2, ''), name), picture_url = COALESCE($3, picture_url), last_login_at = now()
          WHERE id = $1 RETURNING *`,
-        [existing.id, identity.name, identity.picture, isAdmin],
+        [existing.id, identity.name, identity.picture],
       ))!
     : (await one<User>(
         `INSERT INTO users (email, name, picture_url, role, last_login_at)

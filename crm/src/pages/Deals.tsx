@@ -43,8 +43,8 @@ function DealCard({ d, onDragStart, dragging }: { d: Deal; onDragStart: (e: Reac
 }
 
 function Column_({ stage, deals, onDrop, dragId, setDragId, draggingOver, setDraggingOver }: { stage: Stage; deals: Deal[]; onDrop: (dealId: string, stage: Stage, position: number) => void; dragId: string | null; setDragId: (id: string | null) => void; draggingOver: string | null; setDraggingOver: (id: string | null) => void }) {
-  const total = deals.reduce((s, d) => s + d.amount, 0)
-  const weighted = deals.reduce((s, d) => s + (d.weighted_amount ?? 0), 0)
+  const total = deals.reduce((s, d) => s + (d.retainer_amount ?? d.amount), 0)
+  const weighted = deals.reduce((s, d) => s + (d.weighted_retainer_amount ?? d.weighted_amount ?? 0), 0)
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
     const id = e.dataTransfer.getData('text/deal-id') || dragId
@@ -114,7 +114,17 @@ function LostReasonPrompt({ deal, onPick, onCancel }: { deal: Deal; onPick: (rea
   )
 }
 
-export function Kanban({ pipelineId, filters }: { pipelineId: string; filters: Record<string, string> }) {
+export type DealOrder = 'manual' | 'newest' | 'oldest' | 'az'
+export const DEAL_ORDER_LABEL: Record<DealOrder, string> = { manual: 'Board order (drag)', newest: 'Newest first', oldest: 'Oldest first', az: 'A to Z' }
+function orderDeals(deals: Deal[], order: DealOrder): Deal[] {
+  const a = [...deals]
+  if (order === 'newest') return a.sort((x, y) => (x.created_at < y.created_at ? 1 : -1))
+  if (order === 'oldest') return a.sort((x, y) => (x.created_at > y.created_at ? 1 : -1))
+  if (order === 'az') return a.sort((x, y) => x.title.localeCompare(y.title, undefined, { sensitivity: 'base' }))
+  return a.sort((x, y) => x.position - y.position)
+}
+
+export function Kanban({ pipelineId, filters, order }: { pipelineId: string; filters: Record<string, string>; order: DealOrder }) {
   const { pipelines } = useRefData()
   const toast = useToast()
   const pipeline = pipelines.find((p) => p.id === pipelineId)
@@ -169,7 +179,7 @@ export function Kanban({ pipelineId, filters }: { pipelineId: string; filters: R
       </div>
       <div className="board" onDragEnd={() => { setDragId(null); setDraggingOver(null) }}>
         {stages.map((s) => (
-          <Column_ key={s.id} stage={s} deals={(byStage.get(s.id) ?? []).sort((a, b) => a.position - b.position)} onDrop={move} dragId={dragId} setDragId={setDragId} draggingOver={draggingOver} setDraggingOver={setDraggingOver} />
+          <Column_ key={s.id} stage={s} deals={orderDeals(byStage.get(s.id) ?? [], order)} onDrop={move} dragId={dragId} setDragId={setDragId} draggingOver={draggingOver} setDraggingOver={setDraggingOver} />
         ))}
       </div>
       {wonPrompt && (
@@ -207,9 +217,15 @@ const FLAG_LABEL: Record<DealFlag, string> = { close_overdue: 'Close date overdu
 
 // ---------- List ----------
 
-function DealList({ pipelineId, filters }: { pipelineId: string; filters: Record<string, string> }) {
+function DealList({ pipelineId, filters, order }: { pipelineId: string; filters: Record<string, string>; order: DealOrder }) {
   const navigate = useNavigate()
-  const { sort, dir, toggle } = useSort('updated_at', 'desc')
+  const { sort: colSort, dir: colDir, toggle } = useSort('updated_at', 'desc')
+  // The toolbar order wins until a column header is clicked.
+  const [useColumns, setUseColumns] = useState(false)
+  useEffect(() => setUseColumns(false), [order])
+  const orderSort = order === 'newest' ? { sort: 'created_at', dir: 'desc' as const } : order === 'oldest' ? { sort: 'created_at', dir: 'asc' as const } : order === 'az' ? { sort: 'title', dir: 'asc' as const } : { sort: 'updated_at', dir: 'desc' as const }
+  const { sort, dir } = useColumns ? { sort: colSort, dir: colDir } : orderSort
+  const toggleCol = (key: string) => { setUseColumns(true); toggle(key) }
   const [offset, setOffset] = useState(0)
   useEffect(() => setOffset(0), [pipelineId, JSON.stringify(filters), sort, dir])
   const { data, loading } = useQuery(() => api.get<Paged<Deal>>(`/api/deals${qs({ pipeline_id: pipelineId, ...filters, sort, dir, limit: 50, offset })}`), [pipelineId, JSON.stringify(filters), sort, dir, offset])
@@ -231,7 +247,7 @@ function DealList({ pipelineId, filters }: { pipelineId: string; filters: Record
   ]
   return (
     <div className="table-wrap">
-      <SortableTable columns={columns} rows={data?.items ?? []} sort={sort} dir={dir} onSort={toggle} onRowClick={(d) => navigate(`/deals/${d.id}`)} loading={loading} empty="No deals match." />
+      <SortableTable columns={columns} rows={data?.items ?? []} sort={sort} dir={dir} onSort={toggleCol} onRowClick={(d) => navigate(`/deals/${d.id}`)} loading={loading} empty="No deals match." />
       {data && <Pager total={data.total} limit={data.limit} offset={data.offset} onChange={setOffset} />}
     </div>
   )
@@ -255,6 +271,7 @@ export function DealsPage() {
   const dealType = params.get('type') ?? ''
   const stageId = params.get('stage') ?? ''
   const age = params.get('age') ?? ''
+  const order = ((['manual', 'newest', 'oldest', 'az'] as DealOrder[]).includes(params.get('order') as DealOrder) ? params.get('order') : 'manual') as DealOrder
   const productId = params.get('product') ?? ''
   const ecosystem = params.get('ecosystem') ?? ''
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
@@ -299,6 +316,9 @@ export function DealsPage() {
             <option value="">All types</option>
             {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
           </select>
+          <select className="select" value={order} onChange={(e) => setParam('order', e.target.value === 'manual' ? '' : e.target.value)} title="Sort deals">
+            {(Object.keys(DEAL_ORDER_LABEL) as DealOrder[]).map((o) => <option key={o} value={o}>{DEAL_ORDER_LABEL[o]}</option>)}
+          </select>
           <select className="select" value={stageId} onChange={(e) => setParam('stage', e.target.value)} title="Stage">
             <option value="">Any stage</option>
             {currentPipeline?.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
@@ -329,7 +349,7 @@ export function DealsPage() {
           )}
           <a className="btn sm right" href="/api/export/deals.csv" download>⤓ Export CSV</a>
         </div>
-        {view === 'board' ? <Kanban pipelineId={pipelineId} filters={filters} /> : <DealList pipelineId={pipelineId} filters={filters} />}
+        {view === 'board' ? <Kanban pipelineId={pipelineId} filters={filters} order={order} /> : <DealList pipelineId={pipelineId} filters={filters} order={order} />}
       </div>
       {creating && <DealForm defaults={{ pipeline_id: pipelineId }} onClose={() => setCreating(false)} onSaved={(d) => { setCreating(false); navigate(`/deals/${d.id}`) }} />}
     </>

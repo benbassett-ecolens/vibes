@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { one, query } from '../db.js'
 import { badRequest, wrap } from '../http.js'
-import { DEAL_SELECT, FLAG_SQL } from './deals.js'
+import { DEAL_SELECT, FLAG_SQL, RETAINER_SQL } from './deals.js'
 import type { CycleSplitRow, Deal, ReportBasis, ReportSummary } from '../../shared/types.js'
 import { DEAL_TYPE_LABEL } from '../../shared/pricing.js'
 
@@ -134,16 +134,18 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
     const openScope = f.basis === 'expected' ? `${scope} AND ${inRange}` : scope
     const defaultPipeline = `(SELECT id FROM pipelines ORDER BY is_default DESC, position LIMIT 1)`
 
-    const open = (await one<{ n: number; value: number; weighted: number }>(
-      `SELECT COUNT(*)::int AS n, COALESCE(SUM(d.amount), 0) AS value, COALESCE(SUM(d.amount * s.probability / 100.0), 0) AS weighted
+    const open = (await one<{ n: number; value: number; weighted: number; retainer: number; weighted_retainer: number }>(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(d.amount), 0) AS value, COALESCE(SUM(d.amount * s.probability / 100.0), 0) AS weighted,
+         COALESCE(SUM(${RETAINER_SQL}), 0) AS retainer, COALESCE(SUM(${RETAINER_SQL} * s.probability / 100.0), 0) AS weighted_retainer
        FROM deals d JOIN stages s ON s.id = d.stage_id WHERE ${openScope} AND s.kind = 'open'`,
       params,
     ))!
 
-    const closed = (await one<{ won_n: number; won_v: number; lost_n: number; lost_v: number; avg_cycle: number | null }>(
+    const closed = (await one<{ won_n: number; won_v: number; won_r: number; lost_n: number; lost_v: number; avg_cycle: number | null }>(
       `SELECT
          COUNT(*) FILTER (WHERE s.kind = 'won')::int AS won_n,
          COALESCE(SUM(d.amount) FILTER (WHERE s.kind = 'won'), 0) AS won_v,
+         COALESCE(SUM(${RETAINER_SQL}) FILTER (WHERE s.kind = 'won'), 0) AS won_r,
          COUNT(*) FILTER (WHERE s.kind = 'lost')::int AS lost_n,
          COALESCE(SUM(d.amount) FILTER (WHERE s.kind = 'lost'), 0) AS lost_v,
          AVG(EXTRACT(EPOCH FROM (d.closed_at - d.created_at)) / 86400.0) FILTER (WHERE s.kind = 'won') AS avg_cycle
@@ -474,6 +476,9 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
       open_deals: open.n,
       open_value: Number(open.value),
       weighted_value: Number(open.weighted),
+      open_retainer_value: Number(open.retainer),
+      weighted_retainer_value: Number(open.weighted_retainer),
+      won_retainer_value: Number(closed.won_r),
       won_deals: closed.won_n,
       won_value: Number(closed.won_v),
       lost_deals: closed.lost_n,
