@@ -32,8 +32,9 @@ export const config = {
   syncSecret: env.SYNC_SECRET ?? '',
   // Optional in-process sync timer (minutes). 0 = off; use Cloud Scheduler instead.
   syncIntervalMinutes: int('SYNC_INTERVAL_MINUTES', 0),
-  // Google Calendar sync is off unless CALENDAR_SYNC=on (meetings were more noise than signal).
-  calendarSyncEnabled: env.CALENDAR_SYNC === 'on',
+  // Google Calendar sync is on unless CALENDAR_SYNC=off. Meetings with outside attendees are logged
+  // on the right deal and every participant becomes a contact.
+  calendarSyncEnabled: env.CALENDAR_SYNC !== 'off',
   // Address reps email text messages to (the Gmail sync logs the sent copy). Default crmlog@<domain>.
   logInboxAddress: env.LOG_INBOX_ADDRESS ?? '',
   // Claude API, for the VAR news search (Settings shows "not configured" without it).

@@ -10,12 +10,48 @@ import { FREE_MAIL, bestCompanyForDomain } from '../../shared/match.js'
 import { pickDeal } from '../google/sync.js'
 
 type CompanyLite = { id: string; name: string; domain: string | null }
+export type Suggestion = { company: CompanyLite; score: number; reason: string }
 
-export async function suggestCompaniesForEmail(email: string): Promise<Array<{ company: CompanyLite; score: number; reason: string }>> {
+/** A company's domain: the recorded one, else the host of its website. */
+const COMPANY_DOMAIN_SQL = `COALESCE(lower(domain), NULLIF(regexp_replace(lower(website), '^(https?://)?(www\\.)?([^/:?#]+).*$', '\\3'), ''))`
+
+export interface Candidates {
+  companies: CompanyLite[]
+  /** email domain -> company most of its linked contacts belong to */
+  colleagues: Map<string, { company: CompanyLite; n: number }>
+}
+
+/** Everything domain matching needs, loaded once per batch. */
+export async function loadCandidates(): Promise<Candidates> {
+  const companies = await query<CompanyLite>(`SELECT id, name, ${COMPANY_DOMAIN_SQL} AS domain FROM companies WHERE archived_at IS NULL`)
+  const byId = new Map(companies.map((c) => [c.id, c]))
+  const rows = await query<{ domain: string; company_id: string; n: number }>(
+    `SELECT lower(split_part(email, '@', 2)) AS domain, company_id, COUNT(*)::int AS n FROM contacts
+     WHERE company_id IS NOT NULL AND email LIKE '%@%' AND archived_at IS NULL GROUP BY 1, 2 ORDER BY n DESC`,
+  )
+  const colleagues = new Map<string, { company: CompanyLite; n: number }>()
+  for (const r of rows) {
+    if (!r.domain || r.domain === config.allowedDomain || FREE_MAIL.has(r.domain) || colleagues.has(r.domain)) continue
+    const company = byId.get(r.company_id)
+    if (company) colleagues.set(r.domain, { company, n: r.n })
+  }
+  return { companies, colleagues }
+}
+
+/** Ranked company suggestions for an email address: company domain or website, colleagues already linked there, then name similarity. */
+export function suggestFor(email: string, cand: Candidates): Suggestion[] {
   const domain = email.toLowerCase().split('@')[1] ?? ''
   if (!domain || domain === config.allowedDomain || FREE_MAIL.has(domain)) return []
-  const companies = await query<CompanyLite>('SELECT id, name, domain FROM companies WHERE archived_at IS NULL')
-  return bestCompanyForDomain(domain, companies)
+  const out: Suggestion[] = bestCompanyForDomain(domain, cand.companies)
+  const col = cand.colleagues.get(domain)
+  if (col && !out.some((s) => s.company.id === col.company.id && s.score >= 0.9)) {
+    out.push({ company: col.company, score: 0.9, reason: `${col.n} contact${col.n === 1 ? '' : 's'} at this domain already there` })
+  }
+  return out.filter((s, i) => out.findIndex((t) => t.company.id === s.company.id) === i).sort((a, b) => b.score - a.score).slice(0, 3)
+}
+
+export async function suggestCompaniesForEmail(email: string): Promise<Suggestion[]> {
+  return suggestFor(email, await loadCandidates())
 }
 
 /** Called on contact creation: a confident match (company domain or near-exact name) links automatically. */
@@ -23,6 +59,33 @@ export async function autoCompanyForEmail(email: string | null | undefined): Pro
   if (!email) return null
   const s = await suggestCompaniesForEmail(email)
   return s[0] && s[0].score >= 0.85 ? s[0].company.id : null
+}
+
+/** Confidence needed to link without a person looking: the company's own domain/website, or colleagues already linked there. */
+export const AUTO_LINK_SCORE = 0.9
+
+/**
+ * Link every unlinked contact whose email domain confidently identifies a company.
+ * Runs after each Google sync and from the Settings button; audited per contact.
+ */
+export async function autoLinkContacts(actorId: string | null): Promise<{ linked: number; deals_updated: number }> {
+  const contacts = await query<{ id: string; email: string }>(`SELECT id, email FROM contacts WHERE company_id IS NULL AND email LIKE '%@%' AND archived_at IS NULL`)
+  if (!contacts.length) return { linked: 0, deals_updated: 0 }
+  const cand = await loadCandidates()
+  let linked = 0
+  let dealsUpdated = 0
+  for (const c of contacts) {
+    const best = suggestFor(c.email, cand)[0]
+    if (!best || best.score < AUTO_LINK_SCORE) continue
+    await withTransaction(async (client) => {
+      const r = await query('UPDATE contacts SET company_id = $2 WHERE id = $1 AND company_id IS NULL RETURNING id', [c.id, best.company.id], client)
+      if (!r.length) return
+      await audit(client, { entityType: 'contact', entityId: c.id, action: 'update', actorId, changes: { company_id: { from: null, to: best.company.id }, company: best.company.name, via: `auto: ${best.reason}` }, summary: `Linked to ${best.company.name} (${best.reason})` })
+      linked++
+      dealsUpdated += await propagateLink(client, c.id, best.company.id, c.email, actorId)
+    })
+  }
+  return { linked, deals_updated: dealsUpdated }
 }
 
 /** After linking a contact, record the domain on the company and fill empty main-contact slots on its deals. */
@@ -59,13 +122,20 @@ linkerRouter.get(
     const contacts = await query<{ id: string; first_name: string; last_name: string; email: string }>(
       `SELECT id, first_name, last_name, email FROM contacts WHERE company_id IS NULL AND email IS NOT NULL AND archived_at IS NULL ORDER BY lower(email)`,
     )
-    const companies = await query<CompanyLite>('SELECT id, name, domain FROM companies WHERE archived_at IS NULL')
+    const cand = await loadCandidates()
     const items = contacts.map((c) => {
       const domain = c.email.toLowerCase().split('@')[1] ?? ''
-      const suggestions = domain === config.allowedDomain || FREE_MAIL.has(domain) ? [] : bestCompanyForDomain(domain, companies)
+      const suggestions = suggestFor(c.email, cand)
       return { contact: c, domain, suggestions: suggestions.map((s) => ({ company_id: s.company.id, company_name: s.company.name, score: s.score, reason: s.reason })) }
     })
     res.json({ items, unlinked: contacts.length, with_suggestion: items.filter((i) => i.suggestions.length).length })
+  }),
+)
+
+linkerRouter.post(
+  '/auto',
+  wrap(async (req, res) => {
+    res.json(await autoLinkContacts(req.user.id))
   }),
 )
 

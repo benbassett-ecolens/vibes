@@ -35,6 +35,19 @@ export function LinkCard() {
     }
   }
   const selectedCount = rows.filter((r) => isChecked(r) && pick(r).id).length
+  const autoLink = async () => {
+    setBusy(true)
+    try {
+      const r = await api.post<{ linked: number; deals_updated: number }>('/api/link/auto')
+      setResult(r)
+      toast(r.linked ? `Linked ${r.linked} contacts` : 'No confident matches left to link')
+      await data.refresh()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="card">
       <div className="card-h">
@@ -43,7 +56,7 @@ export function LinkCard() {
       </div>
       <div className="card-b" style={{ padding: 0 }}>
         <p className="small muted" style={{ padding: '10px 16px 0' }}>
-          Matches use the email domain against company names and known company domains. High-confidence rows are pre-ticked; change any row's company, untick doubtful ones, then Link. Linking also records the domain on the company (so future senders attach automatically) and sets the contact as main contact on the company's deals that have none.
+          Matches use the email domain against each company's domain or website, colleagues already linked to a company, and company names. Confident matches (domain, website or colleagues) link on their own after every Google sync; this list is what is left. High-confidence rows are pre-ticked; change any row's company, untick doubtful ones, then Link. Linking also records the domain on the company (so future senders and meeting invites attach automatically) and sets the contact as main contact on the company's deals that have none.
         </p>
         <table className="table" style={{ marginTop: 8 }}>
           <thead><tr><th style={{ width: 32 }} /><th>Contact</th><th>Email domain</th><th>Company</th><th>Confidence</th></tr></thead>
@@ -66,7 +79,8 @@ export function LinkCard() {
         </table>
         <div className="row" style={{ padding: 12, borderTop: '1px solid var(--border)' }}>
           {result && <span className="small muted">Last run: linked {result.linked} contacts, set main contact on {result.deals_updated} deals.</span>}
-          <button className="btn primary right" disabled={busy || !selectedCount} onClick={apply}>Link {selectedCount} selected</button>
+          <button className="btn sm right" disabled={busy} onClick={autoLink} title="Link every contact whose domain confidently identifies a company">Auto-link confident matches</button>
+          <button className="btn primary" disabled={busy || !selectedCount} onClick={apply}>Link {selectedCount} selected</button>
         </div>
       </div>
     </div>

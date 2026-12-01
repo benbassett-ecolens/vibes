@@ -9,6 +9,8 @@ import { audit } from '../audit.js'
 import { fetcherFor, loadConnection, type ConnectionRow, type GoogleFetcher, type Params, GoogleApiError } from './client.js'
 import { parseCalendarEvent, parseGmailMessage, type CalendarEvent, type GmailMessage, type ParsedEmail, type ParsedEvent } from './parse.js'
 import type { EmailParty } from '../../shared/types.js'
+import { AUTO_LINK_SCORE, autoLinkContacts, loadCandidates, suggestFor } from '../routes/linker.js'
+import { FREE_MAIL } from '../../shared/match.js'
 
 export type Trigger = 'manual' | 'scheduled' | 'connect'
 
@@ -35,27 +37,39 @@ export async function dropIgnored(parties: EmailParty[]): Promise<EmailParty[]> 
   return parties.filter((p) => !ignored.has(domainOf(p.email)))
 }
 
+function splitName(p: EmailParty): [string, string] {
+  const [first, ...rest] = (p.name ?? p.email.split('@')[0].replace(/[._-]+/g, ' ')).trim().split(/\s+/)
+  return [first || p.email, rest.join(' ')]
+}
+
 /**
- * Senders at a domain that belongs to a known company become contacts automatically
- * (HubSpot-style domain association). Returns the contacts created.
+ * Create contacts for the given addresses. By default only addresses whose domain confidently
+ * identifies a company (its domain/website, or colleagues already linked there) become contacts
+ * (HubSpot-style domain association). With `everyone`, each address becomes a contact even when no
+ * company matches, which is what calendar invites want: a meeting participant is a real person.
+ * Returns the contacts created.
  */
-export async function autoCreateByDomain(parties: EmailParty[], userId: string): Promise<MatchedContact[]> {
+export async function autoCreateByDomain(parties: EmailParty[], userId: string, opts: { everyone?: boolean } = {}): Promise<MatchedContact[]> {
   if (!parties.length) return []
-  const companies = await query<{ id: string; domain: string }>('SELECT id, lower(domain) AS domain FROM companies WHERE archived_at IS NULL AND lower(domain) = ANY($1::text[])', [[...new Set(parties.map((p) => domainOf(p.email)))]])
-  if (!companies.length) return []
+  const cand = await loadCandidates()
   const out: MatchedContact[] = []
   for (const p of parties) {
-    const company = companies.find((c) => c.domain === domainOf(p.email))
-    if (!company) continue
-    const [first, ...rest] = (p.name ?? p.email.split('@')[0].replace(/[._-]+/g, ' ')).split(/\s+/)
+    const best = suggestFor(p.email, cand)[0]
+    const company = best && best.score >= AUTO_LINK_SCORE ? best.company : null
+    if (!company && !opts.everyone) continue
+    const [first, last] = splitName(p)
     const c = await one<{ id: string }>(
-      `INSERT INTO contacts (first_name, last_name, email, company_id, owner_id, created_by) VALUES ($1, $2, $3, $4, $5, $5)
-       ON CONFLICT DO NOTHING RETURNING id`,
-      [first || p.email, rest.join(' '), p.email, company.id, userId],
+      `INSERT INTO contacts (first_name, last_name, email, company_id, owner_id, created_by)
+       SELECT $1, $2, $3, $4, $5, $5 WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE lower(email) = lower($3) AND archived_at IS NULL) RETURNING id`,
+      [first, last, p.email, company?.id ?? null, userId],
     )
     if (!c) continue
-    await withTransaction((client) => audit(client, { entityType: 'contact', entityId: c.id, action: 'create', actorId: userId, changes: { email: p.email, company_id: company.id, via: 'domain match' }, summary: `Contact created automatically from ${p.email} (company domain match)` }))
-    out.push({ id: c.id, company_id: company.id, email: p.email })
+    const via = company ? `company match: ${best!.reason}` : FREE_MAIL.has(domainOf(p.email)) ? 'meeting participant (personal email, no company)' : 'meeting participant (no company matched yet)'
+    await withTransaction((client) => audit(client, { entityType: 'contact', entityId: c.id, action: 'create', actorId: userId, changes: { email: p.email, company_id: company?.id ?? null, via }, summary: `Contact created automatically from ${p.email} (${via})` }))
+    if (company && !FREE_MAIL.has(domainOf(p.email)) && domainOf(p.email) !== config.allowedDomain) {
+      await query('UPDATE companies SET domain = $2 WHERE id = $1 AND domain IS NULL', [company.id, domainOf(p.email)])
+    }
+    out.push({ id: c.id, company_id: company?.id ?? null, email: p.email })
   }
   return out
 }
@@ -107,7 +121,7 @@ export async function reprocessUnmatched(conn: ConnectionRow, api: GoogleFetcher
       continue
     }
     let contacts = await matchContacts(addresses)
-    if (!contacts.length) contacts = await autoCreateByDomain(addresses, conn.user_id)
+    if (!contacts.length) contacts = await autoCreateByDomain(addresses, conn.user_id, { everyone: source === 'gcal' })
     if (!contacts.length) continue
     try {
       if (source === 'gmail') {
@@ -261,6 +275,9 @@ export async function syncGmail(conn: ConnectionRow, api: GoogleFetcher, trigger
 // ---------- Calendar ----------
 
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
+/** First sync pulls this much history and this far ahead; later syncs use the incremental sync token. */
+const CAL_LOOKBACK_DAYS = 180
+const CAL_LOOKAHEAD_DAYS = 120
 
 export async function logEvent(userId: string, ev: ParsedEvent): Promise<'logged' | 'updated' | 'removed' | 'skipped' | 'unmatched'> {
   const existing = await one<{ id: string; deal_id: string | null }>(`SELECT id, deal_id FROM activities WHERE source = 'gcal' AND external_id = $1`, [ev.uid])
@@ -276,12 +293,15 @@ export async function logEvent(userId: string, ev: ParsedEvent): Promise<'logged
   const external = await dropIgnored(ev.external)
   if (!external.length && !existing) return 'skipped'
   let contacts = await matchContacts(external)
-  if (!contacts.length && !existing) contacts = await autoCreateByDomain(external, userId)
+  // Every outside participant becomes a contact; the ones at a known company's domain are linked to it.
+  const unknown = external.filter((p) => !contacts.some((c) => c.email === p.email))
+  if (unknown.length) contacts = [...contacts, ...(await autoCreateByDomain(unknown, userId, { everyone: true }))]
   if (!contacts.length && !existing) {
     await recordUnmatched(userId, 'gcal', ev.uid, ev.starts_at, ev.subject, external, ev.url)
     return 'unmatched'
   }
-  const primary = contacts[0]
+  // Prefer a participant with a company, so the meeting lands on that company's deal.
+  const primary = contacts.find((c) => c.company_id) ?? contacts[0]
   const deal = existing?.deal_id ? { id: existing.deal_id, company_id: null } : await pickDeal(contacts)
   const completedAt = ev.ends_at && new Date(ev.ends_at).getTime() < Date.now() ? ev.ends_at : null
   const meta = JSON.stringify({ attendees: ev.attendees, location: ev.location, conference_url: ev.conference_url, all_day: ev.all_day, synced_by: userId })
@@ -312,7 +332,7 @@ export async function syncCalendar(conn: ConnectionRow, api: GoogleFetcher, trig
     do {
       const params: Params = syncToken
         ? { syncToken, pageToken, maxResults: 250 }
-        : { singleEvents: 'true', timeMin: new Date(Date.now() - 30 * 86400e3).toISOString(), timeMax: new Date(Date.now() + 90 * 86400e3).toISOString(), maxResults: 250, pageToken }
+        : { singleEvents: 'true', timeMin: new Date(Date.now() - CAL_LOOKBACK_DAYS * 86400e3).toISOString(), timeMax: new Date(Date.now() + CAL_LOOKAHEAD_DAYS * 86400e3).toISOString(), maxResults: 250, pageToken }
       const page = await api.get<{ items?: CalendarEvent[]; nextPageToken?: string; nextSyncToken?: string }>(CAL, params)
       events.push(...(page.items ?? []))
       pageToken = page.nextPageToken
@@ -358,7 +378,9 @@ export async function syncCalendar(conn: ConnectionRow, api: GoogleFetcher, trig
 const inFlight = new Map<string, number>()
 const IN_FLIGHT_TTL_MS = 15 * 60 * 1000
 
-export async function syncUser(userId: string, trigger: Trigger, apiOverride?: GoogleFetcher): Promise<{ gmail?: SyncStats; calendar?: SyncStats; errors: string[] }> {
+export interface SyncResult { gmail?: SyncStats; calendar?: SyncStats; linked?: { linked: number; deals_updated: number }; errors: string[] }
+
+export async function syncUser(userId: string, trigger: Trigger, apiOverride?: GoogleFetcher): Promise<SyncResult> {
   const startedAt = inFlight.get(userId)
   if (startedAt && Date.now() - startedAt < IN_FLIGHT_TTL_MS) return { errors: [`A sync started ${Math.round((Date.now() - startedAt) / 60000)} min ago is still running; try again shortly`] }
   inFlight.set(userId, Date.now())
@@ -366,7 +388,7 @@ export async function syncUser(userId: string, trigger: Trigger, apiOverride?: G
     const conn = await loadConnection(userId)
     if (!conn) return { errors: ['Google account is not connected'] }
     const api = apiOverride ?? fetcherFor(conn)
-    const out: { gmail?: SyncStats; calendar?: SyncStats; errors: string[] } = { errors: [] }
+    const out: SyncResult = { errors: [] }
     if (conn.gmail_sync_enabled) {
       try {
         out.gmail = await syncGmail(conn, api, trigger)
@@ -380,6 +402,12 @@ export async function syncUser(userId: string, trigger: Trigger, apiOverride?: G
       } catch (e) {
         out.errors.push(`Calendar: ${(e as Error).message}`)
       }
+    }
+    // Contacts created without a company (or by hand) get linked once their domain identifies one.
+    try {
+      out.linked = await autoLinkContacts(userId)
+    } catch (e) {
+      out.errors.push(`Linking contacts: ${(e as Error).message}`)
     }
     return out
   } finally {

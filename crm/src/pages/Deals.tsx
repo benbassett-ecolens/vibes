@@ -8,12 +8,26 @@ import { useRefData } from '../refdata'
 import { DealForm } from '../components/Forms'
 import { OwnerSelect } from '../components/Pickers'
 import { Avatar, Modal, Pager, SortableTable, useSort, useToast, type Column } from '../components/ui'
-import type { Deal, DealFlag, Paged, Product, Stage } from '../../shared/types'
+import type { ActivityType, Deal, DealFlag, Paged, Product, Stage } from '../../shared/types'
+import { ACTIVITY_ICON } from '../components/Timeline'
 import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { Field } from '../components/ui'
 import { ApiError } from '../api'
 
 // ---------- Kanban ----------
+
+const NEXT_STEP_LABEL: Record<ActivityType, string> = { task: 'Task', call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note', text: 'Text' }
+
+/** "📞 Call · in 2d" with the subject in the tooltip. */
+export function NextStep({ d, className }: { d: Deal; className?: string }) {
+  if (!d.next_activity_at) return <span className="muted">none</span>
+  const t = d.next_activity_type ?? 'task'
+  return (
+    <span className={className} title={`${NEXT_STEP_LABEL[t]}: ${d.next_activity_subject ?? ''} · ${relative(d.next_activity_at)}`}>
+      {ACTIVITY_ICON[t]} {NEXT_STEP_LABEL[t]} · {relative(d.next_activity_at)}
+    </span>
+  )
+}
 
 function DealCard({ d, onDragStart, dragging }: { d: Deal; onDragStart: (e: React.DragEvent) => void; dragging: boolean }) {
   const rotting = isRotting(d)
@@ -29,8 +43,8 @@ function DealCard({ d, onDragStart, dragging }: { d: Deal; onDragStart: (e: Reac
         <span className="amount">{money(d.amount, d.currency)}</span>
         <span className="muted" title={`Entered stage ${fmtDate(d.stage_entered_at)}`}>· {daysBetween(d.stage_entered_at)}d</span>
         <span className="flags">
-          {overdue && <span className="flag danger" title={`${d.overdue_task_count} overdue task(s)`}>⚑ {d.overdue_task_count}</span>}
-          {!overdue && d.next_activity_at && <span className="flag good" title={`Next activity ${relative(d.next_activity_at)}`}>▸ {relative(d.next_activity_at)}</span>}
+          {overdue && <span className="flag danger" title={`${d.overdue_task_count} overdue: ${d.next_activity_subject ?? ''}`}>⚑ {d.next_activity_type ? `${ACTIVITY_ICON[d.next_activity_type]} ${NEXT_STEP_LABEL[d.next_activity_type]} · ` : ''}{relative(d.next_activity_at)}</span>}
+          {!overdue && d.next_activity_at && <NextStep d={d} className="flag good" />}
           {!overdue && !d.next_activity_at && d.stage_kind === 'open' && <span className="flag warn" title="No activity scheduled">no next step</span>}
           {rotting && <span className="flag danger" title={`Idle ${idle}d, limit ${d.rot_after_days}d`}>rotting {idle}d</span>}
           {closePast && <span className="flag danger" title="Expected close date has passed">close overdue</span>}
@@ -114,13 +128,30 @@ function LostReasonPrompt({ deal, onPick, onCancel }: { deal: Deal; onPick: (rea
   )
 }
 
-export type DealOrder = 'manual' | 'newest' | 'oldest' | 'az'
-export const DEAL_ORDER_LABEL: Record<DealOrder, string> = { manual: 'Board order (drag)', newest: 'Newest first', oldest: 'Oldest first', az: 'A to Z' }
+export type DealOrder = 'manual' | 'newest' | 'oldest' | 'az' | 'za' | 'next_soonest' | 'next_latest'
+export const DEAL_ORDER_LABEL: Record<DealOrder, string> = { manual: 'Board order (drag)', newest: 'Newest first', oldest: 'Oldest first', az: 'A to Z', za: 'Z to A', next_soonest: 'Next step: soonest first', next_latest: 'Next step: latest first' }
+export const DEAL_ORDERS = Object.keys(DEAL_ORDER_LABEL) as DealOrder[]
+/** Server sort for each toolbar order (the list view); the board sorts client-side with orderDeals. */
+export const DEAL_ORDER_SORT: Record<DealOrder, { sort: string; dir: 'asc' | 'desc' }> = {
+  manual: { sort: 'updated_at', dir: 'desc' }, newest: { sort: 'created_at', dir: 'desc' }, oldest: { sort: 'created_at', dir: 'asc' },
+  az: { sort: 'title', dir: 'asc' }, za: { sort: 'title', dir: 'desc' }, next_soonest: { sort: 'next_activity', dir: 'asc' }, next_latest: { sort: 'next_activity', dir: 'desc' },
+}
 function orderDeals(deals: Deal[], order: DealOrder): Deal[] {
   const a = [...deals]
+  const byTitle = (x: Deal, y: Deal) => x.title.localeCompare(y.title, undefined, { sensitivity: 'base' })
+  // Deals with no next step sort last whichever way the dates run.
+  const byNext = (sign: 1 | -1) => (x: Deal, y: Deal) => {
+    if (!x.next_activity_at && !y.next_activity_at) return byTitle(x, y)
+    if (!x.next_activity_at) return 1
+    if (!y.next_activity_at) return -1
+    return sign * (x.next_activity_at < y.next_activity_at ? -1 : x.next_activity_at > y.next_activity_at ? 1 : 0)
+  }
   if (order === 'newest') return a.sort((x, y) => (x.created_at < y.created_at ? 1 : -1))
   if (order === 'oldest') return a.sort((x, y) => (x.created_at > y.created_at ? 1 : -1))
-  if (order === 'az') return a.sort((x, y) => x.title.localeCompare(y.title, undefined, { sensitivity: 'base' }))
+  if (order === 'az') return a.sort(byTitle)
+  if (order === 'za') return a.sort((x, y) => byTitle(y, x))
+  if (order === 'next_soonest') return a.sort(byNext(1))
+  if (order === 'next_latest') return a.sort(byNext(-1))
   return a.sort((x, y) => x.position - y.position)
 }
 
@@ -223,8 +254,7 @@ function DealList({ pipelineId, filters, order }: { pipelineId: string; filters:
   // The toolbar order wins until a column header is clicked.
   const [useColumns, setUseColumns] = useState(false)
   useEffect(() => setUseColumns(false), [order])
-  const orderSort = order === 'newest' ? { sort: 'created_at', dir: 'desc' as const } : order === 'oldest' ? { sort: 'created_at', dir: 'asc' as const } : order === 'az' ? { sort: 'title', dir: 'asc' as const } : { sort: 'updated_at', dir: 'desc' as const }
-  const { sort, dir } = useColumns ? { sort: colSort, dir: colDir } : orderSort
+  const { sort, dir } = useColumns ? { sort: colSort, dir: colDir } : DEAL_ORDER_SORT[order]
   const toggleCol = (key: string) => { setUseColumns(true); toggle(key) }
   const [offset, setOffset] = useState(0)
   useEffect(() => setOffset(0), [pipelineId, JSON.stringify(filters), sort, dir])
@@ -241,7 +271,7 @@ function DealList({ pipelineId, filters, order }: { pipelineId: string; filters:
     { key: 'expected_close_date', label: 'Expected close', sortable: true, render: (d) => <span className={d.stage_kind === 'open' && d.expected_close_date && new Date(`${d.expected_close_date}T23:59:59`) < new Date() ? 'error' : ''}>{fmtDate(d.expected_close_date)}</span> },
     { key: 'flags', label: 'Flags', render: (d) => <span className="row wrap" style={{ gap: 4 }}>{dealFlags(d).map((f) => <span key={f.key} className={`flag ${f.kind}`}>{f.label}</span>)}</span> },
     { key: 'stage_entered_at', label: 'In stage', sortable: true, num: true, render: (d) => `${daysBetween(d.stage_entered_at)}d` },
-    { key: 'next_activity', label: 'Next activity', sortable: true, render: (d) => (d.next_activity_at ? <span className={(d.overdue_task_count ?? 0) > 0 ? 'error' : ''}>{relative(d.next_activity_at)}</span> : <span className="muted">none</span>) },
+    { key: 'next_activity', label: 'Next step', sortable: true, render: (d) => <NextStep d={d} className={(d.overdue_task_count ?? 0) > 0 ? 'error' : ''} /> },
     { key: 'last_activity', label: 'Last activity', sortable: true, render: (d) => <span className={isRotting(d) ? 'error' : 'muted'}>{relative(d.last_activity_at)}</span> },
     { key: 'updated_at', label: 'Updated', sortable: true, render: (d) => <span className="muted">{relative(d.updated_at)}</span> },
   ]
@@ -271,7 +301,7 @@ export function DealsPage() {
   const dealType = params.get('type') ?? ''
   const stageId = params.get('stage') ?? ''
   const age = params.get('age') ?? ''
-  const order = ((['manual', 'newest', 'oldest', 'az'] as DealOrder[]).includes(params.get('order') as DealOrder) ? params.get('order') : 'manual') as DealOrder
+  const order = (DEAL_ORDERS.includes(params.get('order') as DealOrder) ? params.get('order') : 'manual') as DealOrder
   const productId = params.get('product') ?? ''
   const ecosystem = params.get('ecosystem') ?? ''
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
@@ -317,7 +347,7 @@ export function DealsPage() {
             {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
           </select>
           <select className="select" value={order} onChange={(e) => setParam('order', e.target.value === 'manual' ? '' : e.target.value)} title="Sort deals">
-            {(Object.keys(DEAL_ORDER_LABEL) as DealOrder[]).map((o) => <option key={o} value={o}>{DEAL_ORDER_LABEL[o]}</option>)}
+            {DEAL_ORDERS.map((o) => <option key={o} value={o}>{DEAL_ORDER_LABEL[o]}</option>)}
           </select>
           <select className="select" value={stageId} onChange={(e) => setParam('stage', e.target.value)} title="Stage">
             <option value="">Any stage</option>

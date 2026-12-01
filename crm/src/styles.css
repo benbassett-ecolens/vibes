@@ -161,6 +161,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .textarea { min-height: 80px; resize: vertical; }
 .select { appearance: auto; }
 .input.sm, .select.sm { padding: 5px 8px; font-size: 13px; }
+/* Next Steps rows: the assignee select stays compact so the subject keeps the room. */
+.ns-owner { flex: 0 0 auto; }
+.ns-owner .select { width: auto; max-width: 160px; font-size: 12px; color: var(--text-2); }
+.ns-form .select, .ns-form .input[type='date'] { width: auto; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field > label { font-size: 12px; font-weight: 500; color: var(--text-2); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

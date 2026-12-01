@@ -154,14 +154,22 @@ export function GoogleCard() {
             <dl className="kv" style={{ marginBottom: 12 }}>
               <dt>Account</dt><dd>{conn.google_email} {conn.last_error && <span className="badge danger" title={conn.last_error}>last run failed</span>}</dd>
               <dt>Gmail</dt><dd className="row"><label className="row"><input type="checkbox" checked={conn.gmail_sync_enabled} disabled={busy} onChange={(e) => run(() => api.patch('/api/google/connection', { gmail_sync_enabled: e.target.checked }))} /> on</label><span className="muted small">last synced {relative(conn.gmail_last_synced_at)}</span></dd>
-              {s.calendar_feature && <><dt>Calendar</dt><dd className="row"><label className="row"><input type="checkbox" checked={conn.calendar_sync_enabled} disabled={busy} onChange={(e) => run(() => api.patch('/api/google/connection', { calendar_sync_enabled: e.target.checked }))} /> on</label><span className="muted small">last synced {relative(conn.calendar_last_synced_at)}</span></dd></>}
+              {s.calendar_feature && (
+                <><dt>Calendar</dt><dd className="row wrap">
+                  {s.calendar_scope ? (
+                    <><label className="row"><input type="checkbox" checked={conn.calendar_sync_enabled} disabled={busy} onChange={(e) => run(() => api.patch('/api/google/connection', { calendar_sync_enabled: e.target.checked }))} /> on</label><span className="muted small">last synced {relative(conn.calendar_last_synced_at)}</span></>
+                  ) : (
+                    <><span className="badge warn">not granted</span><span className="small muted">Reconnect once to add calendar access. Meetings with outside attendees then land on the right deal and every participant becomes a contact.</span><a className="btn primary sm" href="/api/google/connect">Reconnect to add calendar</a></>
+                  )}
+                </dd></>
+              )}
               <dt>First-sync window</dt><dd>{conn.gmail_sync_window_days} days of mail</dd>
               <dt>Connected</dt><dd>{fmtDateTime(conn.created_at)}</dd>
               <dt>Logged so far</dt><dd><strong>{s.totals?.emails ?? 0}</strong> emails{s.calendar_feature ? <> and <strong>{s.totals?.meetings ?? 0}</strong> meetings</> : null} across the team <span className="muted small">· each run below counts only what it added</span></dd>
             </dl>
             {conn.last_error && <div className="error-box" style={{ marginBottom: 12 }}>{conn.last_error}</div>}
             <div className="row wrap" style={{ marginBottom: 12 }}>
-              <button className="btn primary sm" disabled={busy} onClick={() => run(() => api.post<{ errors: string[]; gmail?: { logged: number }; calendar?: { logged: number } }>('/api/google/sync').then((r) => { if (r.errors.length) throw new Error(r.errors.join(' · ')); toast(`Sync finished: ${r.gmail?.logged ?? 0} emails, ${r.calendar?.logged ?? 0} meetings logged`) }))}>{busy ? 'Syncing…' : 'Sync now'}</button>
+              <button className="btn primary sm" disabled={busy} onClick={() => run(() => api.post<{ errors: string[]; gmail?: { logged: number }; calendar?: { logged: number }; linked?: { linked: number } }>('/api/google/sync').then((r) => { if (r.errors.length) throw new Error(r.errors.join(' · ')); toast(`Sync finished: ${r.gmail?.logged ?? 0} emails, ${r.calendar?.logged ?? 0} meetings logged${r.linked?.linked ? `, ${r.linked.linked} contacts linked to companies` : ''}`) }))}>{busy ? 'Syncing…' : 'Sync now'}</button>
               <button className="btn sm" onClick={() => setShowDiag((v) => !v)}>Diagnostics</button>
               <button className="btn sm" onClick={() => setShowUnmatched((v) => !v)}>{s.unmatched_count} unmatched sender{s.unmatched_count === 1 ? '' : 's'}</button>
               <a className="btn sm" href="/api/google/connect">Reconnect</a>

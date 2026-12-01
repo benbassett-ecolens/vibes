@@ -12,7 +12,7 @@ enterprise sprawl is not.
 
 | Area | What you get |
 | --- | --- |
-| **Deals** | Kanban board per pipeline with drag-and-drop between stages, a sortable list view, search, owner filter, won/lost filter. Cards show amount, days in stage, next activity, overdue-task count, owner, and **rotting** (red edge when a deal sits idle past the stage's limit, as in Pipedrive). |
+| **Deals** | Kanban board per pipeline with drag-and-drop between stages, a sortable list view, search, owner filter, won/lost filter. Sort by board order, newest/oldest, A to Z / Z to A, or next-step due date (soonest or latest first; deals with no next step sort last). Cards show amount, days in stage, the next step's type and due date (subject on hover), overdue-task count, owner, and **rotting** (red edge when a deal sits idle past the stage's limit, as in Pipedrive). |
 | **Stages** | Any number of pipelines; each stage has a win probability (feeds the weighted pipeline), a kind (open / won / lost), a **forecast category** (pipeline / best case / commit, as in Salesforce), a rot-after-days limit, a colour, and drag-to-reorder. Moving a deal to a lost stage prompts for a lost reason. |
 | **Timestamps on everything** | Every table has `created_at` / `updated_at`. Every create, update, archive, delete, stage move and task completion is written to an **audit log** with the actor and a field-by-field before/after diff. Every stage move is also written to **deal stage history** with entered/exited times, so time-in-stage is exact. Deal, contact and company pages show a merged timeline of activities, stage moves and edits. |
 | **Contacts & companies** | Sortable, searchable tables; detail pages with timeline, related deals and contacts; archive/restore. |
@@ -20,7 +20,7 @@ enterprise sprawl is not.
 | **Reports** | Pipeline by stage (value, weighted, average days in stage), won vs lost by month, win rate, average deal size, average sales cycle, sales velocity, forecast categories, funnel conversion, lost reasons, per-owner leaderboard with activity counts, activity mix, rotting deals. Filter by pipeline, owner and date range. |
 | **Sorting** | Every list endpoint accepts `sort` + `dir` against a per-endpoint whitelist; every table header toggles it. |
 | **Export** | CSV for deals, contacts, companies, activities, stage history and the full audit log. |
-| **Gmail & Calendar sync** | Each person connects their own Google account (Settings). Emails and calendar invites that involve a CRM contact are logged automatically as email/meeting activities on the right deal, with a link back to Gmail/Calendar. Senders we cannot match are listed so you can create the contact in one click. Customer emails reset a deal's rot timer. |
+| **Gmail & Calendar sync** | Each person connects their own Google account (Settings). Emails and calendar invites that involve a CRM contact are logged automatically as email/meeting activities on the right deal, with a link back to Gmail/Calendar. Meeting participants become contacts and are associated with companies by email domain; after every sync, unlinked contacts whose domain identifies a company are linked to it. Senders we cannot match are listed so you can create the contact in one click. Customer emails reset a deal's rot timer. |
 | **Slack to-dos** | Every task assigned to you is mirrored to a Slack DM with a **Mark done** button. Done in Slack = done in the CRM; done in the CRM updates the Slack card. `/todo <what> \| <when>` in Slack creates a CRM task. A nudge lands in the card's thread when the task comes due. |
 | **Products** | A product catalogue (one-time, monthly, or percent-of-basis pricing). Add lines to a deal and the deal amount becomes the sum of the lines; reports show revenue by product. |
 | **Required fields** | A deal cannot be created without a company, a main contact that has an email address, an expected close date, a lead source, a deal type (new business / renewal / upsell) and a scheduled next activity (date + description). Contract length is optional at creation and required to close won. |
@@ -54,12 +54,17 @@ threads (all `@ecolens.io`) are ignored.
 - **Gmail**: every run lists messages since the last watermark (minus a day of overlap) excluding
   spam, trash, promotions, social and updates; one activity per RFC `Message-ID`, so two reps on
   the same thread produce one record. Direction (sent/received) comes from the From header.
-- **Calendar** (off by default; set `CALENDAR_SYNC=on` to enable): initial window is 30 days back / 90 days ahead, then incremental via the API's
+- **Calendar** (on by default; set `CALENDAR_SYNC=off` to disable): first sync pulls 180 days back / 120 days ahead, then incremental via the API's
   `syncToken`; cancelled events remove the meeting, time changes update it, past meetings are
-  marked completed. Dedup key is `iCalUID`.
+  marked completed. Dedup key is `iCalUID`. Every outside participant of a synced meeting becomes
+  a contact (linked to the company their email domain identifies, or left unlinked for personal
+  addresses), and the meeting lands on that company's deal. Accounts connected before calendar
+  was on must click **Reconnect to add calendar** once in Settings to grant the scope.
 - **Matching**: external addresses → `contacts.email`; the activity attaches to the newest open
-  deal naming that contact (else one at their company). If no contact matches but the sender's
-  domain belongs to a company (`companies.domain`), a contact is created automatically and the
+  deal naming that contact (else one at their company). A domain identifies a company when it is
+  the company's `domain`, the host of its `website`, or the domain of contacts already linked to
+  it; name similarity is only a suggestion for the Settings linker. If no contact matches but the sender's
+  domain belongs to a company, a contact is created automatically and the
   item is logged. Everything else is kept as an unmatched sender, grouped by domain in Settings,
   with "Create contact" (which also teaches the company its domain) and "Ignore domain"
   (team-wide; common vendor/system domains are pre-ignored).

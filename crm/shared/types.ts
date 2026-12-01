@@ -138,6 +138,7 @@ export interface Deal {
   // derived for the board
   next_activity_at?: string | null
   next_activity_subject?: string | null
+  next_activity_type?: ActivityType | null
   stage_color?: string | null
   retainer_amount?: number
   weighted_retainer_amount?: number
@@ -293,6 +294,8 @@ export interface GoogleStatus {
   unmatched_count: number
   totals?: { emails: number; meetings: number }
   calendar_feature?: boolean
+  /** The connected account granted calendar access (older connections need a reconnect to add it). */
+  calendar_scope?: boolean
 }
 
 export interface AuditEntry {

@@ -84,6 +84,7 @@ export const DEAL_SELECT = `
     ${RETAINER_SQL} AS retainer_amount,
     ROUND(${RETAINER_SQL} * s.probability / 100.0, 2) AS weighted_retainer_amount,
     (SELECT a.subject FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL ORDER BY a.due_at LIMIT 1) AS next_activity_subject,
+    (SELECT a.type FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL ORDER BY a.due_at LIMIT 1) AS next_activity_type,
     s.color AS stage_color,
     (SELECT COUNT(*)::int FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL AND a.due_at < now()) AS overdue_task_count,
     (SELECT COUNT(*)::int FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.type = 'task') AS open_task_count

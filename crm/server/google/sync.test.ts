@@ -47,6 +47,8 @@ describe.skipIf(!HAS_DB)('google sync (db)', async () => {
     events: [
       { id: 'ev1', iCalUID: `ev1-${uniq}@google.com`, status: 'confirmed', summary: 'Kickoff', start: { dateTime: new Date(now + 86400e3).toISOString() }, end: { dateTime: new Date(now + 90000e3).toISOString() }, attendees: [{ email: 'rep@ecolens.io', self: true }, { email: `ann-${uniq}@customer.test` }], htmlLink: 'https://cal/ev1' },
       { id: 'ev2', iCalUID: `ev2-${uniq}@google.com`, status: 'confirmed', summary: 'Past review', start: { dateTime: new Date(now - 86400e3).toISOString() }, end: { dateTime: new Date(now - 82800e3).toISOString() }, attendees: [{ email: `ann-${uniq}@customer.test` }] },
+      // Nobody here is a contact yet: one attendee is at a company we only know by website, one uses a personal address.
+      { id: 'ev3', iCalUID: `ev3-${uniq}@google.com`, status: 'confirmed', summary: 'Intro', start: { dateTime: new Date(now - 172800e3).toISOString() }, end: { dateTime: new Date(now - 169200e3).toISOString() }, attendees: [{ email: 'rep@ecolens.io', self: true }, { email: `pat-${uniq}@website-${uniq}.test`, displayName: 'Pat Lee' }, { email: `friend-${uniq}@gmail.com` }] },
     ] as Array<Record<string, unknown>>,
     syncToken: 'tok-1',
   }
@@ -76,13 +78,16 @@ describe.skipIf(!HAS_DB)('google sync (db)', async () => {
   beforeAll(async () => {
     await runMigrations()
     config.allowedDomain = 'ecolens.io'
-    config.calendarSyncEnabled = true // the calendar paths stay covered even though the default is off
+    config.calendarSyncEnabled = true
     userId = (await one<{ id: string }>(`INSERT INTO users (email, name) VALUES ($1, 'Rep') RETURNING id`, [`rep-${uniq}@ecolens.io`]))!.id
     const companyId = (await one<{ id: string }>(`INSERT INTO companies (name, domain) VALUES ($1, $2) RETURNING id`, [`Customer ${uniq}`, `customer-${uniq}.test`]))!.id
     contactId = (await one<{ id: string }>(`INSERT INTO contacts (first_name, email, company_id) VALUES ('Ann', $1, $2) RETURNING id`, [`ann-${uniq}@customer.test`, companyId]))!.id
     const stage = (await one<{ id: string; pipeline_id: string }>(`SELECT id, pipeline_id FROM stages WHERE kind = 'open' ORDER BY position LIMIT 1`))!
     dealId = (await one<{ id: string }>(`INSERT INTO deals (title, pipeline_id, stage_id, company_id, contact_id, owner_id, stage_entered_at) VALUES ('Deal', $1, $2, $3, $4, $5, now() - interval '20 days') RETURNING id`, [stage.pipeline_id, stage.id, companyId, contactId, userId]))!.id
     await query(`INSERT INTO google_connections (user_id, google_email, refresh_token_enc, scopes) VALUES ($1, $2, $3, '{}')`, [userId, `rep-${uniq}@ecolens.io`, encrypt('rt', 'k'.repeat(40))])
+    // A company known only by its website, plus a contact at that domain nobody linked yet.
+    await query(`INSERT INTO companies (name, website) VALUES ($1, $2)`, [`Website Co ${uniq}`, `https://www.website-${uniq}.test/about`])
+    await query(`INSERT INTO contacts (first_name, email) VALUES ('Lonely', $1)`, [`lonely-${uniq}@website-${uniq}.test`])
   })
 
   afterAll(async () => {
@@ -139,7 +144,22 @@ describe.skipIf(!HAS_DB)('google sync (db)', async () => {
     const past = await one<{ completed_at: string | null }>(`SELECT * FROM activities WHERE source = 'gcal' AND external_id = $1`, [`ev2-${uniq}@google.com`])
     expect(past?.completed_at).not.toBeNull()
     const runs = await query<{ kind: string; status: string; items_logged: number }>('SELECT kind, status, items_logged FROM sync_runs WHERE user_id = $1 ORDER BY id', [userId])
-    expect(runs).toEqual([{ kind: 'gmail', status: 'ok', items_logged: 3 }, { kind: 'calendar', status: 'ok', items_logged: 2 }])
+    expect(runs).toEqual([{ kind: 'gmail', status: 'ok', items_logged: 3 }, { kind: 'calendar', status: 'ok', items_logged: 3 }])
+  })
+
+  it('makes every meeting participant a contact, links them by company website domain, and auto-links stray contacts', async () => {
+    const co = (await one<{ id: string; domain: string | null }>(`SELECT id, domain FROM companies WHERE name = $1`, [`Website Co ${uniq}`]))!
+    const pat = await one<{ first_name: string; last_name: string; company_id: string | null }>(`SELECT first_name, last_name, company_id FROM contacts WHERE email = $1`, [`pat-${uniq}@website-${uniq}.test`])
+    expect(pat).toEqual({ first_name: 'Pat', last_name: 'Lee', company_id: co.id })
+    const friend = await one<{ first_name: string; company_id: string | null }>(`SELECT first_name, company_id FROM contacts WHERE email = $1`, [`friend-${uniq}@gmail.com`])
+    expect(friend?.company_id).toBeNull()
+    expect(friend?.first_name).toBe('friend')
+    const meeting = await one<{ company_id: string | null; contact_id: string | null }>(`SELECT company_id, contact_id FROM activities WHERE source = 'gcal' AND external_id = $1`, [`ev3-${uniq}@google.com`])
+    expect(meeting?.company_id).toBe(co.id)
+    // The website host is now recorded as the company domain, and the pre-existing unlinked contact got linked after the sync.
+    expect(co.domain).toBe(`website-${uniq}.test`)
+    const lonely = await one<{ company_id: string | null }>(`SELECT company_id FROM contacts WHERE email = $1`, [`lonely-${uniq}@website-${uniq}.test`])
+    expect(lonely?.company_id).toBe(co.id)
   })
 
   it('is idempotent and uses the calendar sync token; cancellations remove the meeting', async () => {
