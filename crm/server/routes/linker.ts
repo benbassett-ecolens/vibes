@@ -118,17 +118,31 @@ linkerRouter.use(requireAdmin)
 
 linkerRouter.get(
   '/suggestions',
-  wrap(async (_req, res) => {
-    const contacts = await query<{ id: string; first_name: string; last_name: string; email: string }>(
-      `SELECT id, first_name, last_name, email FROM contacts WHERE company_id IS NULL AND email IS NOT NULL AND archived_at IS NULL ORDER BY lower(email)`,
+  wrap(async (req, res) => {
+    const showHidden = req.query.hidden === 'true'
+    const contacts = await query<{ id: string; first_name: string; last_name: string; email: string; link_hidden_at: string | null }>(
+      `SELECT id, first_name, last_name, email, link_hidden_at FROM contacts WHERE company_id IS NULL AND email IS NOT NULL AND archived_at IS NULL
+       AND ($1 OR link_hidden_at IS NULL) ORDER BY (link_hidden_at IS NOT NULL), lower(email)`,
+      [showHidden],
     )
+    const hidden = (await one<{ n: number }>('SELECT COUNT(*)::int AS n FROM contacts WHERE company_id IS NULL AND email IS NOT NULL AND archived_at IS NULL AND link_hidden_at IS NOT NULL'))!.n
     const cand = await loadCandidates()
     const items = contacts.map((c) => {
       const domain = c.email.toLowerCase().split('@')[1] ?? ''
       const suggestions = suggestFor(c.email, cand)
       return { contact: c, domain, suggestions: suggestions.map((s) => ({ company_id: s.company.id, company_name: s.company.name, score: s.score, reason: s.reason })) }
     })
-    res.json({ items, unlinked: contacts.length, with_suggestion: items.filter((i) => i.suggestions.length).length })
+    res.json({ items, unlinked: contacts.filter((c) => !c.link_hidden_at).length, hidden, with_suggestion: items.filter((i) => i.suggestions.length && !i.contact.link_hidden_at).length })
+  }),
+)
+
+/** Leave contacts out of the review list (personal addresses, one-off senders) or bring them back. */
+linkerRouter.post(
+  '/hide',
+  wrap(async (req, res) => {
+    const { contact_ids, hidden } = parse(z.object({ contact_ids: z.array(z.string().uuid()).min(1).max(2000), hidden: z.boolean().default(true) }), req.body)
+    const rows = await query<{ id: string }>(`UPDATE contacts SET link_hidden_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = ANY($1::uuid[]) RETURNING id`, [contact_ids, hidden])
+    res.json({ updated: rows.length })
   }),
 )
 

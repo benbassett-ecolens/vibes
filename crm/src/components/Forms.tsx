@@ -48,7 +48,6 @@ export function DealForm({ initial, onClose, onSaved, defaults }: { initial?: De
     setError(null)
     try {
       if (!initial) {
-        if (!form.company_id) throw new Error('Company is required')
         if (!form.contact_id) throw new Error('Main contact is required')
         if (form.contact_email === '' ) throw new Error('The main contact needs an email address. Edit the contact first.')
         if (!form.next_subject.trim()) throw new Error('Next activity description is required')
@@ -100,9 +99,9 @@ export function DealForm({ initial, onClose, onSaved, defaults }: { initial?: De
           </Field>
           <Field label={initial?.amount_from_products ? 'First-year value (from products)' : 'First-year value'}><input className="input" type="number" min="0" step="0.01" value={form.amount} disabled={!!initial?.amount_from_products} onChange={(e) => set({ amount: e.target.value })} /></Field>
           <Field label="Currency"><input className="input" maxLength={3} value={form.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} /></Field>
-          <Field label="Company *"><CompanyPicker value={form.company_id} label={form.company_name} onChange={(id, c) => set({ company_id: id, company_name: c?.name ?? null })} /></Field>
+          <Field label="Company"><CompanyPicker value={form.company_id} label={form.company_name} onChange={(id, c) => set({ company_id: id, company_name: c?.name ?? null })} /></Field>
           <Field label="Main contact *">
-            <ContactPicker value={form.contact_id} label={form.contact_name} companyId={form.company_id} onChange={(id, c) => set({ contact_id: id, contact_name: c ? `${c.first_name} ${c.last_name}`.trim() : null, contact_email: c ? (c.email ?? '') : null })} />
+            <ContactPicker value={form.contact_id} label={form.contact_name} companyId={form.company_id} onChange={(id, c) => set({ contact_id: id, contact_name: c ? `${c.first_name} ${c.last_name}`.trim() : null, contact_email: c ? (c.email ?? '') : null, ...(c?.company_id && !form.company_id ? { company_id: c.company_id, company_name: c.company_name ?? null } : {}) })} />
             {form.contact_email === '' && <span className="error small">This contact has no email address. Main contacts need one.</span>}
             {form.contact_email && <span className="muted small">{form.contact_email}</span>}
           </Field>

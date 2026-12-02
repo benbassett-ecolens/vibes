@@ -31,11 +31,11 @@ const dealSchema = z.object({
 })
 
 /**
- * Required on creation (Ecolens policy): company, a main contact with an email,
- * and a scheduled next activity (date + description). The next activity becomes a task.
+ * Required on creation (Ecolens policy): a main contact with an email and a scheduled next
+ * activity (date + description). The next activity becomes a task. Company is optional: it
+ * fills in from the contact's company when that is known.
  */
 const createDealSchema = dealSchema.extend({
-  company_id: z.string().uuid({ message: 'Company is required' }),
   contact_id: z.string().uuid({ message: 'Main contact is required' }),
   expected_close_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected close date is required'),
   lead_source: z.string().trim().min(1, 'Lead source is required').max(120),
@@ -354,7 +354,9 @@ dealsRouter.post(
     const contact = await one<{ id: string; email: string | null; company_id: string | null }>('SELECT id, email, company_id FROM contacts WHERE id = $1 AND archived_at IS NULL', [body.contact_id])
     if (!contact) throw badRequest('Main contact not found')
     if (!contact.email) throw badRequest('Main contact must have an email address', [{ path: 'contact_id', message: 'Main contact must have an email address' }])
-    if (!(await one('SELECT 1 FROM companies WHERE id = $1 AND archived_at IS NULL', [body.company_id]))) throw badRequest('Company not found')
+    // Company is optional; when left blank it follows the main contact's company if they have one.
+    if (!body.company_id && contact.company_id) body.company_id = contact.company_id
+    if (body.company_id && !(await one('SELECT 1 FROM companies WHERE id = $1 AND archived_at IS NULL', [body.company_id]))) throw badRequest('Company not found')
     let nextTaskId: string | null = null
     const created = await withTransaction(async (client) => {
       let pipelineId = body.pipeline_id

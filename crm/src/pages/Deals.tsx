@@ -39,6 +39,7 @@ function DealCard({ d, onDragStart, dragging }: { d: Deal; onDragStart: (e: Reac
     <Link to={`/deals/${d.id}`} className={`dcard ${dragging ? 'dragging' : ''} ${rotting ? 'rotting' : ''}`} draggable onDragStart={onDragStart} style={{ color: 'inherit', textDecoration: 'none' }}>
       <div className="title">{d.title}</div>
       {d.company_name && <div className="company">{d.company_name}</div>}
+      {d.expected_close_date && d.stage_kind === 'open' && <div className="company" title="Anticipated close date">Closes <span className={closePast ? 'error' : ''}>{fmtDate(d.expected_close_date)}</span>{closePast ? '' : ` (${relative(d.expected_close_date)})`}</div>}
       <div className="foot">
         <span className="amount">{money(d.amount, d.currency)}</span>
         <span className="muted" title={`Entered stage ${fmtDate(d.stage_entered_at)}`}>· {daysBetween(d.stage_entered_at)}d</span>
@@ -48,7 +49,7 @@ function DealCard({ d, onDragStart, dragging }: { d: Deal; onDragStart: (e: Reac
           {!overdue && !d.next_activity_at && d.stage_kind === 'open' && <span className="flag warn" title="No activity scheduled">no next step</span>}
           {rotting && <span className="flag danger" title={`Idle ${idle}d, limit ${d.rot_after_days}d`}>rotting {idle}d</span>}
           {closePast && <span className="flag danger" title="Expected close date has passed">close overdue</span>}
-          {!closePast && closeSoon && <span className="flag warn" title={`Expected close ${fmtDate(d.expected_close_date)}`}>closes {relative(d.expected_close_date!)}</span>}
+          {!closePast && closeSoon && <span className="flag warn" title={`Expected close ${fmtDate(d.expected_close_date)}`}>closes soon</span>}
           <Avatar name={d.owner_name} />
         </span>
       </div>
