@@ -26,7 +26,7 @@ enterprise sprawl is not.
 | **Required fields** | A deal cannot be created without a company, a main contact that has an email address, an expected close date, a lead source, a deal type (new business / renewal / upsell) and a scheduled next activity (date + description). Contract length is optional at creation and required to close won. |
 | **Flags** | Every open deal is checked for: close date overdue, overdue activity, no next step, rotting. Flags appear on board cards, in the list (with a filter), on the deal page, on the dashboard and in Reports. |
 | **Renewals** | Closing won records the contract start date (defaults to the close date). 45 days into the contract (`RENEWAL_LEAD_DAYS`) the scheduled job creates the renewal deal: same company, contact, owner and products, expected close = contract end date, and a task 90 days before the end to start the renewal conversation. |
-| **Users & roles** | Anyone with an `@ecolens.io` Workspace account is created on first sign-in as a member. Admins (seeded from `ADMIN_EMAILS`, or promoted in Settings) manage pipelines, stages, lost reasons and users, and can deactivate accounts. |
+| **Users & roles** | Anyone with an `@ecolens.io` Workspace account is created on first sign-in as a member. Admins can also add a person ahead of time in Settings (name, email, role) so deals and next steps can be assigned to them before they first sign in; their Google name and photo fill in at that login and the role set here sticks. Admins (seeded from `ADMIN_EMAILS`, or promoted in Settings) manage pipelines, stages, lost reasons and users, and can deactivate accounts. |
 
 ## The login gate
 

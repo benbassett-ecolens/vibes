@@ -293,7 +293,8 @@ export function SettingsPage() {
           </div>
 
           <div className="card">
-            <div className="card-h"><h2>Users</h2><span className="muted small right">anyone with an ecolens.io Google account is added on first sign-in as a member · admins manage products, pipelines, imports and roles</span></div>
+            <div className="card-h"><h2>Users</h2><span className="muted small right">anyone with an ecolens.io Google account is added on first sign-in as a member · admins can add people ahead of time and manage products, pipelines, imports and roles</span></div>
+            {isAdmin && <AddUserForm onAdded={refresh} />}
             <table className="table">
               <thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th>Status</th>{isAdmin && <th />}</tr></thead>
               <tbody>
@@ -324,5 +325,40 @@ export function SettingsPage() {
         </div>
       </div>
     </>
+  )
+}
+
+
+/** Admin-only: create a user before they sign in, so work can be assigned to them. Their Google name and photo fill in at first login. */
+function AddUserForm({ onAdded }: { onAdded: () => Promise<unknown> | void }) {
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<'member' | 'admin'>('member')
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const u = await api.post<User>('/api/users', { name: name.trim(), email: email.trim(), role })
+      toast(`Added ${u.name} as ${u.role}`)
+      setName('')
+      setEmail('')
+      setRole('member')
+      await onAdded()
+    } catch (err) {
+      toast((err as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="row wrap" style={{ gap: 8, padding: '10px 16px', borderBottom: '1px solid var(--border)' }} onSubmit={submit}>
+      <input className="input sm" style={{ width: 200 }} placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
+      <input className="input sm" style={{ width: 240 }} type="email" placeholder="name@ecolens.io" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <select className="select sm" style={{ width: 'auto' }} value={role} onChange={(e) => setRole(e.target.value as 'member' | 'admin')}><option value="member">member</option><option value="admin">admin</option></select>
+      <button className="btn primary sm" disabled={busy || !name.trim() || !email.trim()}>Add user</button>
+      <span className="muted small">They sign in with Google as usual; the role set here sticks.</span>
+    </form>
   )
 }

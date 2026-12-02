@@ -5,6 +5,7 @@ import { audit } from '../audit.js'
 import { one, pool, query } from '../db.js'
 import { badRequest, notFound, parse, wrap } from '../http.js'
 import type { User } from '../../shared/types.js'
+import { config } from '../config.js'
 
 export const usersRouter = Router()
 
@@ -13,6 +14,24 @@ usersRouter.get(
   wrap(async (_req, res) => {
     const users = await query<User>('SELECT * FROM users ORDER BY is_active DESC, lower(name)')
     res.json({ items: users })
+  }),
+)
+
+/** Admins add a person ahead of their first sign-in, so deals and tasks can be assigned to them right away. */
+usersRouter.post(
+  '/',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const body = parse(
+      z.object({ email: z.string().trim().toLowerCase().email().max(200), name: z.string().trim().min(1).max(120), role: z.enum(['admin', 'member']).default('member') }),
+      req.body,
+    )
+    if (!body.email.endsWith(`@${config.allowedDomain}`)) throw badRequest(`Users must have an @${config.allowedDomain} address; that is the only kind that can sign in`)
+    const existing = await one<User>('SELECT * FROM users WHERE lower(email) = $1', [body.email])
+    if (existing) throw badRequest(existing.is_active ? `${existing.email} is already a user` : `${existing.email} exists but is deactivated; reactivate them instead`)
+    const user = (await one<User>(`INSERT INTO users (email, name, role) VALUES ($1, $2, $3) RETURNING *`, [body.email, body.name, body.role]))!
+    await audit(pool, { entityType: 'user', entityId: user.id, action: 'create', actorId: req.user.id, changes: { email: user.email, name: user.name, role: user.role }, summary: `${req.user.name} added user ${user.email} (${user.role})` })
+    res.status(201).json(user)
   }),
 )
 
