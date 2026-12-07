@@ -77,7 +77,7 @@ export const DEAL_SELECT = `
          THEN (d.contract_start_date + ${config.renewalLeadDays}) ELSE NULL END AS renewal_due_date,
     (SELECT r.id FROM deals r WHERE r.renewal_of_deal_id = d.id AND r.archived_at IS NULL ORDER BY r.created_at DESC LIMIT 1) AS renewal_deal_id,
     (SELECT COALESCE(SUM(CASE dp.pricing_type WHEN 'monthly' THEN dp.quantity * dp.unit_price * COALESCE(d.contract_months, 12)
-                                              WHEN 'percent' THEN dp.basis_amount * dp.unit_price / 100
+                                              WHEN 'percent' THEN dp.quantity * dp.basis_amount * dp.unit_price / 100
                                               ELSE dp.quantity * dp.unit_price END), 0)
        FROM deal_products dp WHERE dp.deal_id = d.id) AS contract_value,
     (SELECT MIN(a.due_at) FROM activities a WHERE a.deal_id = d.id AND a.completed_at IS NULL AND a.due_at IS NOT NULL) AS next_activity_at,

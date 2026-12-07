@@ -3,6 +3,7 @@
  * name (several aliases each), and either previews or commits. Companies are created or
  * matched by name; owners are matched to users by name/email, or created from the owner map.
  */
+import type { PricingType } from '../../shared/types.js'
 import type pg from 'pg'
 import { one, query, withTransaction } from '../db.js'
 import { audit } from '../audit.js'
@@ -175,6 +176,9 @@ export async function previewImport(csv: string, pipelineId: string): Promise<Im
   }
 }
 
+/** The sheet carries dollar estimates, so a % of revenue product is stored as a one-time dollar line. */
+const sheetPricing = (t: PricingType): PricingType => (t === 'percent' ? 'one_time' : t)
+
 export interface ImportOptions {
   pipelineId: string
   actorId: string
@@ -252,7 +256,7 @@ async function updateExistingDeal(client: pg.PoolClient, dealId: string, inc: In
     for (const [i, l] of inc.lines.entries()) {
       await query(
         `INSERT INTO deal_products (deal_id, product_id, pricing_type, quantity, unit_price, term_months, basis_amount, position) VALUES ($1, $2, $3, 1, $4, 12, 0, $5)`,
-        [dealId, l.product.id, l.product.pricing_type, l.unit_price, i], client,
+        [dealId, l.product.id, sheetPricing(l.product.pricing_type), l.unit_price, i], client,
       )
     }
     put('amount', cur.amount, inc.amount)
@@ -367,7 +371,7 @@ export async function commitImport(csv: string, opts: ImportOptions): Promise<Im
         for (const [i, l] of lines.entries()) {
           await query(
             `INSERT INTO deal_products (deal_id, product_id, pricing_type, quantity, unit_price, term_months, basis_amount, position) VALUES ($1, $2, $3, 1, $4, 12, 0, $5)`,
-            [d.id, l.product.id, l.product.pricing_type, l.unit_price, i],
+            [d.id, l.product.id, sheetPricing(l.product.pricing_type), l.unit_price, i],
             client,
           )
         }

@@ -246,7 +246,7 @@ its typed amount. Reports keep the full first-year value.
 
 So a deal with a $2,500 retainer, $15,000 of SQL work and an $8,000 Closed Won estimate is worth
 $53,000 in year one, and $113,000 over a 36-month contract (shown on the deal page once a contract
-length is set). Core ERP SQL and Core ERP Closed Won % are entered as dollar values per deal. Once
+length is set). Core ERP SQL is entered as a dollar value per deal; Core ERP Closed Won % is a % of the client's closed-won revenue, priced per deal as % × average contract value × closed-won deals anticipated in 12 months (sheet imports still store it as a dollar estimate). Once
 a deal has any line, its amount is derived from the lines and the Amount field becomes read-only.
 
 ## Importing deals

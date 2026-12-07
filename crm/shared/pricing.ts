@@ -10,13 +10,14 @@ export interface LineInput {
 
 /**
  * First-year value of a line. This is what the deal's amount is built from.
- *   one_time: qty x price          monthly: qty x price x 12          percent: basis x price%
+ *   one_time: qty x price          monthly: qty x price x 12
+ *   percent:  deals expected in 12 months (qty) x average contract value (basis) x price%
  */
 export function lineTotal(l: LineInput): number {
   const q = Number(l.quantity) || 0
   const p = Number(l.unit_price) || 0
   let total: number
-  if (l.pricing_type === 'percent') total = (Number(l.basis_amount) || 0) * (p / 100)
+  if (l.pricing_type === 'percent') total = q * (Number(l.basis_amount) || 0) * (p / 100)
   else if (l.pricing_type === 'monthly') total = q * p * 12
   else total = q * p
   return Math.round(total * 100) / 100
@@ -39,7 +40,7 @@ export function contractTotal(lines: LineInput[], contractMonths: number | null)
   return Math.round(lines.reduce((s, l) => s + lineContractTotal(l, contractMonths), 0) * 100) / 100
 }
 
-export const PRICING_LABEL: Record<PricingType, string> = { one_time: 'One-time $', monthly: 'Monthly $', percent: '% of basis' }
+export const PRICING_LABEL: Record<PricingType, string> = { one_time: 'One-time $', monthly: 'Monthly $', percent: '% of revenue' }
 
 export const DEAL_TYPES = ['new_business', 'renewal', 'upsell'] as const
 export const DEAL_TYPE_LABEL: Record<(typeof DEAL_TYPES)[number], string> = { new_business: 'New business', renewal: 'Renewal', upsell: 'Upsell' }

@@ -236,10 +236,10 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
       `SELECT p.id AS product_id, p.name AS product_name, p.pricing_type,
          COUNT(DISTINCT d.id) FILTER (WHERE s.kind = 'open' AND ${f.basis === 'expected' ? inRange : 'TRUE'})::int AS open_deals,
          COALESCE(SUM(CASE WHEN s.kind = 'open' AND ${f.basis === 'expected' ? inRange : 'TRUE'} THEN
-           CASE dp.pricing_type WHEN 'percent' THEN dp.basis_amount * dp.unit_price / 100 WHEN 'monthly' THEN dp.quantity * dp.unit_price * dp.term_months ELSE dp.quantity * dp.unit_price END END), 0) AS open_amount,
+           CASE dp.pricing_type WHEN 'percent' THEN dp.quantity * dp.basis_amount * dp.unit_price / 100 WHEN 'monthly' THEN dp.quantity * dp.unit_price * dp.term_months ELSE dp.quantity * dp.unit_price END END), 0) AS open_amount,
          COUNT(DISTINCT d.id) FILTER (WHERE s.kind = 'won' AND ${inRange})::int AS won_deals,
          COALESCE(SUM(CASE WHEN s.kind = 'won' AND ${inRange} THEN
-           CASE dp.pricing_type WHEN 'percent' THEN dp.basis_amount * dp.unit_price / 100 WHEN 'monthly' THEN dp.quantity * dp.unit_price * dp.term_months ELSE dp.quantity * dp.unit_price END END), 0) AS won_amount
+           CASE dp.pricing_type WHEN 'percent' THEN dp.quantity * dp.basis_amount * dp.unit_price / 100 WHEN 'monthly' THEN dp.quantity * dp.unit_price * dp.term_months ELSE dp.quantity * dp.unit_price END END), 0) AS won_amount
        FROM products p
        LEFT JOIN deal_products dp ON dp.product_id = p.id
        LEFT JOIN deals d ON d.id = dp.deal_id AND ${scope}
@@ -436,7 +436,7 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
 
     // ---- Recurring revenue from monthly product lines. ----
     const monthlyLine = `CASE WHEN dp.pricing_type = 'monthly' THEN dp.quantity * dp.unit_price ELSE 0 END`
-    const contractValue = `CASE dp.pricing_type WHEN 'monthly' THEN dp.quantity * dp.unit_price * COALESCE(d.contract_months, 12) WHEN 'percent' THEN dp.basis_amount * dp.unit_price / 100 ELSE dp.quantity * dp.unit_price END`
+    const contractValue = `CASE dp.pricing_type WHEN 'monthly' THEN dp.quantity * dp.unit_price * COALESCE(d.contract_months, 12) WHEN 'percent' THEN dp.quantity * dp.basis_amount * dp.unit_price / 100 ELSE dp.quantity * dp.unit_price END`
     const running = `s.kind = 'won' AND d.contract_start_date IS NOT NULL AND d.contract_months IS NOT NULL
       AND d.contract_start_date <= current_date AND (d.contract_start_date + (d.contract_months || ' months')::interval)::date > current_date`
     const recurring = (await one<{ active: number; mrr: number; pipeline_mrr: number; won_cv: number; won_fy: number; ending_n: number; ending_mrr: number }>(

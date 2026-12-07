@@ -10,6 +10,8 @@ describe('pricing', () => {
     expect(lineTotal(retainer)).toBe(30000)
     expect(lineTotal(sql)).toBe(15000)
     expect(lineTotal({ pricing_type: 'percent', quantity: 1, unit_price: 2.5, term_months: 12, basis_amount: 400000 })).toBe(10000)
+    // 4 closed-won deals expected in 12 months x $150,000 average contract x 10%
+    expect(lineTotal({ pricing_type: 'percent', quantity: 4, unit_price: 10, term_months: 12, basis_amount: 150000 })).toBe(60000)
   })
   it('deal value = retainer x 12 + SQL + closed won', () => {
     expect(dealTotal([retainer, sql, closedWon])).toBe(53000)
