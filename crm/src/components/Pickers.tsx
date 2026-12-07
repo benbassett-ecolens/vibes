@@ -18,6 +18,7 @@ function SearchPicker<T extends { id: string }>({
   itemLabel,
   onChange,
   allowNone = true,
+  onCreate,
 }: {
   value: string | null
   label: string | null | undefined
@@ -26,6 +27,8 @@ function SearchPicker<T extends { id: string }>({
   itemLabel: (t: T) => string
   onChange: (id: string | null, item: T | null) => void
   allowNone?: boolean
+  /** When set, typing a name that matches nothing offers to create it; must resolve to the new item. */
+  onCreate?: (name: string) => Promise<T>
 }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -50,11 +53,25 @@ function SearchPicker<T extends { id: string }>({
     }
   }, [open, dq, fetchItems])
 
-  const options: Array<{ id: string | null; text: string; item: T | null }> = [
+  const typed = q.trim()
+  const canCreate = !!onCreate && typed.length > 1 && !loading && !items.some((it) => itemLabel(it).toLowerCase() === typed.toLowerCase())
+  const options: Array<{ id: string | null; text: string; item: T | null; create?: boolean }> = [
     ...(allowNone && !q ? [{ id: null, text: 'None', item: null }] : []),
     ...items.map((it) => ({ id: it.id, text: itemLabel(it), item: it })),
+    ...(canCreate ? [{ id: '__create', text: `Create “${typed}”`, item: null, create: true }] : []),
   ]
-  const pick = (o: { id: string | null; item: T | null }) => {
+  const pick = async (o: { id: string | null; item: T | null; create?: boolean }) => {
+    if (o.create && onCreate) {
+      setOpen(false)
+      setQ('')
+      try {
+        const made = await onCreate(typed)
+        onChange(made.id, made)
+      } catch {
+        /* the caller reports the error */
+      }
+      return
+    }
     onChange(o.id, o.item)
     setOpen(false)
     setQ('')
@@ -72,7 +89,7 @@ function SearchPicker<T extends { id: string }>({
       setActive((a) => Math.max(0, a - 1))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (options[active]) pick(options[active])
+      if (options[active]) void pick(options[active])
     } else if (e.key === 'Escape') {
       setOpen(false)
       setQ('')
@@ -106,10 +123,10 @@ function SearchPicker<T extends { id: string }>({
               key={o.id ?? '__none'}
               role="option"
               aria-selected={o.id === value}
-              className={`${i === active ? 'active' : ''} ${o.id === value ? 'selected' : ''} ${o.id === null ? 'muted' : ''}`}
+              className={`${i === active ? 'active' : ''} ${o.id === value ? 'selected' : ''} ${o.id === null ? 'muted' : ''} ${o.create ? 'create' : ''}`}
               onMouseDown={(e) => {
                 e.preventDefault()
-                pick(o)
+                void pick(o)
               }}
               onMouseEnter={() => setActive(i)}
             >
@@ -124,8 +141,10 @@ function SearchPicker<T extends { id: string }>({
 }
 
 const fetchCompanies = (q: string) => api.get<{ items: Company[] }>(`/api/companies${qs({ q, kind: 'all', limit: 20 })}`).then((r) => r.items)
-export function CompanyPicker(props: { value: string | null; label?: string | null; onChange: (id: string | null, c: Company | null) => void }) {
-  return <SearchPicker value={props.value} label={props.label} placeholder="Select company" fetchItems={fetchCompanies} itemLabel={(c) => c.name} onChange={props.onChange} />
+/** With `allowCreate`, a name that matches no company can be created in place (no deal needed). */
+export function CompanyPicker(props: { value: string | null; label?: string | null; allowCreate?: boolean; onChange: (id: string | null, c: Company | null) => void }) {
+  const create = props.allowCreate ? (name: string) => api.post<Company>('/api/companies', { name }) : undefined
+  return <SearchPicker value={props.value} label={props.label} placeholder={props.allowCreate ? 'Select or type a new company' : 'Select company'} fetchItems={fetchCompanies} itemLabel={(c) => c.name} onChange={props.onChange} onCreate={create} />
 }
 
 export function ContactPicker(props: { value: string | null; label?: string | null; companyId?: string | null; onChange: (id: string | null, c: Contact | null) => void }) {

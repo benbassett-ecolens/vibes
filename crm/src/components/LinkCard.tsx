@@ -66,7 +66,7 @@ export function LinkCard() {
       </div>
       <div className="card-b" style={{ padding: 0 }}>
         <p className="small muted" style={{ padding: '10px 16px 0' }}>
-          Matches use the email domain against each company's domain or website, colleagues already linked to a company, and company names. Confident matches (domain, website or colleagues) link on their own after every Google sync; this list is what is left. High-confidence rows are pre-ticked; change any row's company, untick doubtful ones, then Link. Linking also records the domain on the company (so future senders and meeting invites attach automatically) and sets the contact as main contact on the company's deals that have none.
+          Matches use the email domain against each company's domain or website, colleagues already linked to a company, and company names. Confident matches (domain, website or colleagues) link on their own after every Google sync; this list is what is left. High-confidence rows are pre-ticked; change any row's company (type a name that is not in the CRM yet and pick "Create" to add it on the spot; the company does not need a deal), untick doubtful ones, then Link. Linking also records the domain on the company (so future senders and meeting invites attach automatically) and sets the contact as main contact on the company's deals that have none.
         </p>
         <table className="table" style={{ marginTop: 8 }}>
           <thead><tr><th style={{ width: 32 }} /><th>Contact</th><th>Email domain</th><th>Company</th><th>Confidence</th><th /></tr></thead>
@@ -79,7 +79,7 @@ export function LinkCard() {
                   <td><input type="checkbox" checked={isChecked(r) && !!p.id} disabled={!p.id} onChange={(e) => setChecked({ ...checked, [r.contact.id]: e.target.checked })} /></td>
                   <td><strong>{r.contact.first_name} {r.contact.last_name}</strong><div className="muted small">{r.contact.email}</div></td>
                   <td className="small">{r.domain}</td>
-                  <td style={{ minWidth: 240 }}><CompanyPicker value={p.id} label={p.name} onChange={(id, c) => { setChoice({ ...choice, [r.contact.id]: { id, name: c?.name ?? null } }); if (id) setChecked({ ...checked, [r.contact.id]: true }) }} /></td>
+                  <td style={{ minWidth: 240 }}><CompanyPicker value={p.id} label={p.name} allowCreate onChange={(id, c) => { setChoice({ ...choice, [r.contact.id]: { id, name: c?.name ?? null } }); if (id) setChecked({ ...checked, [r.contact.id]: true }) }} /></td>
                   <td>{best ? <span className={`badge ${best.score >= 0.8 ? 'good' : best.score >= 0.6 ? 'warn' : ''}`}>{Math.round(best.score * 100)}% · {best.reason}</span> : p.id ? <span className="badge">manual</span> : <span className="muted small">no match</span>}</td>
                   <td>{r.contact.link_hidden_at ? <button className="btn sm ghost" onClick={() => hide(r, false)}>Unhide</button> : <button className="btn sm ghost" title="Leave this contact out of the list (personal address, one-off sender)" onClick={() => hide(r, true)}>Hide</button>}</td>
                 </tr>
