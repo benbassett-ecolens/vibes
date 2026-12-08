@@ -123,12 +123,13 @@ dealProductsRouter.post(
     const b = parse(lineSchema, req.body)
     const product = await one<Product>('SELECT * FROM products WHERE id = $1', [b.product_id])
     if (!product) throw badRequest('Unknown product')
-    if (!(await one('SELECT 1 FROM deals WHERE id = $1', [dealId]))) throw notFound('Deal')
+    const deal = await one<{ contract_months: number | null }>('SELECT contract_months FROM deals WHERE id = $1', [dealId])
+    if (!deal) throw notFound('Deal')
     await withTransaction(async (client) => {
       const line = (await one<DealProduct>(
         `INSERT INTO deal_products (deal_id, product_id, pricing_type, quantity, unit_price, term_months, basis_amount, notes, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT COALESCE(MAX(position), -1) + 1 FROM deal_products WHERE deal_id = $1)) RETURNING *`,
-        [dealId, product.id, product.pricing_type, b.quantity ?? 1, b.unit_price ?? product.unit_price, b.term_months ?? 12, b.basis_amount ?? 0, b.notes ?? null],
+        [dealId, product.id, product.pricing_type, b.quantity ?? 1, b.unit_price ?? product.unit_price, b.term_months ?? deal.contract_months ?? 12, b.basis_amount ?? 0, b.notes ?? null],
         client,
       ))!
       await audit(client, { entityType: 'deal', entityId: dealId, action: 'update', actorId: req.user.id, changes: { product_added: product.name, line_total: lineTotal(line) }, summary: `Added product ${product.name}` })

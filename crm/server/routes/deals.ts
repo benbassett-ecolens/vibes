@@ -64,7 +64,11 @@ const SORTS: Record<string, string> = {
 }
 
 /** First-year retainer value: the deal's monthly product lines × 12. Variable lines (one-time, % of basis) are left out. A deal with no lines falls back to its typed amount. */
-export const RETAINER_SQL = `COALESCE((SELECT SUM(CASE WHEN dp.pricing_type = 'monthly' THEN dp.quantity * dp.unit_price * 12 ELSE 0 END) FROM deal_products dp WHERE dp.deal_id = d.id), d.amount)`
+/** Months of a monthly line inside the first year: its own length capped at 12 (12 when unset). */
+export const FY_MONTHS_SQL = `CASE WHEN dp.term_months > 0 THEN LEAST(dp.term_months, 12) ELSE 12 END`
+/** Full length of a monthly line: its own months, else the deal's contract length, else 12. */
+export const LINE_MONTHS_SQL = `COALESCE(NULLIF(dp.term_months, 0), d.contract_months, 12)`
+export const RETAINER_SQL = `COALESCE((SELECT SUM(CASE WHEN dp.pricing_type = 'monthly' THEN dp.quantity * dp.unit_price * ${FY_MONTHS_SQL} ELSE 0 END) FROM deal_products dp WHERE dp.deal_id = d.id), d.amount)`
 
 export const DEAL_SELECT = `
   SELECT d.*, s.name AS stage_name, s.kind AS stage_kind, s.probability, s.rot_after_days,
@@ -76,7 +80,7 @@ export const DEAL_SELECT = `
     CASE WHEN d.renewal_created_at IS NULL AND d.contract_months IS NOT NULL AND d.contract_start_date IS NOT NULL
          THEN (d.contract_start_date + ${config.renewalLeadDays}) ELSE NULL END AS renewal_due_date,
     (SELECT r.id FROM deals r WHERE r.renewal_of_deal_id = d.id AND r.archived_at IS NULL ORDER BY r.created_at DESC LIMIT 1) AS renewal_deal_id,
-    (SELECT COALESCE(SUM(CASE dp.pricing_type WHEN 'monthly' THEN dp.quantity * dp.unit_price * COALESCE(d.contract_months, 12)
+    (SELECT COALESCE(SUM(CASE dp.pricing_type WHEN 'monthly' THEN dp.quantity * dp.unit_price * ${LINE_MONTHS_SQL}
                                               WHEN 'percent' THEN dp.quantity * dp.basis_amount * dp.unit_price / 100
                                               ELSE dp.quantity * dp.unit_price END), 0)
        FROM deal_products dp WHERE dp.deal_id = d.id) AS contract_value,

@@ -40,11 +40,11 @@ export function DealProducts({ dealId, currency, onChanged }: { dealId: string; 
   )
   return (
     <div className="card">
-      <div className="card-h"><h2>Products</h2><span className="muted small right">{items.length ? 'first-year value = one-time $ + monthly $ × 12 + (% of revenue × avg contract × deals in 12 months)' : 'add products to price the deal'}</span></div>
+      <div className="card-h"><h2>Products</h2><span className="muted small right">{items.length ? 'first-year value = one-time $ + monthly $ × months (capped at 12) + (% of revenue × avg contract × deals in 12 months)' : 'add products to price the deal'}</span></div>
       <div className="card-b" style={{ padding: items.length ? 0 : 16 }}>
         {items.length > 0 && (
           <table className="table">
-            <thead><tr><th>Product</th><th>Pricing</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Basis</th><th className="num">First-year value</th><th /></tr></thead>
+            <thead><tr><th>Product</th><th>Pricing</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Length / basis</th><th className="num">First-year value</th><th /></tr></thead>
             <tbody>
               {items.map((l) => (
                 <tr key={l.id}>
@@ -52,7 +52,7 @@ export function DealProducts({ dealId, currency, onChanged }: { dealId: string; 
                   <td className="muted small">{PRICING_LABEL[l.pricing_type]}</td>
                   <td className="num">{l.pricing_type === 'percent' ? <label className="row" style={{ justifyContent: 'flex-end', gap: 6 }}><span className="muted small">deals / 12 mo</span>{num(l, 'quantity', '1', 64)}</label> : num(l, 'quantity', '1', 64)}</td>
                   <td className="num">{l.pricing_type === 'percent' ? <label className="row" style={{ justifyContent: 'flex-end', gap: 6 }}><span className="muted small">% of revenue</span>{num(l, 'unit_price', '0.1', 80)}</label> : num(l, 'unit_price')}</td>
-                  <td className="num">{l.pricing_type === 'percent' ? <label className="row" style={{ justifyContent: 'flex-end', gap: 6 }}><span className="muted small">avg contract $</span>{num(l, 'basis_amount', '0.01', 120)}</label> : l.pricing_type === 'monthly' ? <span className="muted small">× 12</span> : '—'}</td>
+                  <td className="num">{l.pricing_type === 'percent' ? <label className="row" style={{ justifyContent: 'flex-end', gap: 6 }}><span className="muted small">avg contract $</span>{num(l, 'basis_amount', '0.01', 120)}</label> : l.pricing_type === 'monthly' ? <label className="row" style={{ justifyContent: 'flex-end', gap: 6 }} title="Contract length of this line. First-year value counts at most 12 of these months; reports use the full length for contract value."><span className="muted small">months</span>{num(l, 'term_months', '1', 64)}</label> : '—'}</td>
                   <td className="num"><strong>{money(l.line_total, currency)}</strong></td>
                   <td><ConfirmButton className="btn ghost sm" label="✕" confirmLabel="Remove?" onConfirm={() => run(() => api.delete(`/api/deals/${dealId}/products/${l.id}`), 'Removed')} /></td>
                 </tr>
