@@ -552,6 +552,7 @@ const reportDefSchema = z.object({
   filters: z.array(z.object({ field: z.string().max(60), op: z.string().max(20), value: z.unknown().optional() })).max(30),
   columns: z.array(z.string().max(60)).max(40),
   group_by: z.string().max(60).nullable().optional(),
+  group_bucket: z.enum(['day', 'week', 'month', 'quarter', 'year']).nullable().optional(),
   measures: z.array(z.object({ fn: z.enum(['count', 'sum', 'avg', 'min', 'max']), field: z.string().max(60).optional() })).max(10).optional(),
   sort: z.object({ field: z.string().max(60), dir: z.enum(['asc', 'desc']) }).nullable().optional(),
   limit: z.number().int().min(1).max(2000).optional(),

@@ -4,6 +4,9 @@ export type ReportObject = 'deals' | 'contacts' | 'companies' | 'activities' | '
 
 export type FieldType = 'text' | 'number' | 'money' | 'pct' | 'date' | 'datetime' | 'bool' | 'enum'
 
+export type DateBucket = 'day' | 'week' | 'month' | 'quarter' | 'year'
+export const DATE_BUCKETS: DateBucket[] = ['day', 'week', 'month', 'quarter', 'year']
+
 export type FilterOp = 'eq' | 'neq' | 'contains' | 'not_contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'in' | 'is_null' | 'not_null' | 'last_days' | 'next_days'
 
 export interface ReportFilter {
@@ -22,6 +25,8 @@ export interface ReportDefinition {
   filters: ReportFilter[]
   columns: string[]
   group_by?: string | null
+  /** Bucket when grouping by a date field. Default month. */
+  group_bucket?: DateBucket | null
   measures?: ReportMeasure[]
   sort?: { field: string; dir: 'asc' | 'desc' } | null
   limit?: number

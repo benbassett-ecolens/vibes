@@ -6,7 +6,7 @@
 import { query } from '../db.js'
 import { badRequest } from '../http.js'
 import { RETAINER_SQL, LINE_MONTHS_SQL } from '../routes/deals.js'
-import type { FieldType, ReportDefinition, ReportFieldMeta, ReportFilter, ReportObject, ReportObjectMeta, ReportResult } from '../../shared/reportdef.js'
+import type { DateBucket, FieldType, ReportDefinition, ReportFieldMeta, ReportFilter, ReportObject, ReportObjectMeta, ReportResult } from '../../shared/reportdef.js'
 import { opsFor } from '../../shared/reportdef.js'
 
 interface Field extends ReportFieldMeta {
@@ -29,7 +29,7 @@ const f = (key: string, label: string, type: FieldType, sql: string, extra: Part
   label,
   type,
   sql,
-  groupable: extra.groupable ?? (type === 'text' || type === 'enum' || type === 'bool'),
+  groupable: extra.groupable ?? (type === 'text' || type === 'enum' || type === 'bool' || type === 'date' || type === 'datetime'),
   summable: extra.summable ?? (type === 'number' || type === 'money'),
   ...extra,
 })
@@ -223,6 +223,7 @@ export function catalog(): ReportObjectMeta[] {
 // ---------- SQL building ----------
 
 const MAX_ROWS = 2000
+const BUCKETS: DateBucket[] = ['day', 'week', 'month', 'quarter', 'year']
 
 function fieldOf(obj: ObjectDef, key: string): Field {
   const fld = obj.fields.find((x) => x.key === key)
@@ -366,8 +367,12 @@ export async function runReport(def: ReportDefinition): Promise<ReportResult> {
   if (def.group_by) {
     const g = fieldOf(obj, def.group_by)
     const measures = def.measures?.length ? def.measures : [{ fn: 'count' as const }]
-    const selects = [`${g.sql} AS "group"`]
-    const columns: ReportResult['columns'] = [{ key: 'group', label: g.label, type: g.type }]
+    const isDate = g.type === 'date' || g.type === 'datetime'
+    const bucket = isDate ? (def.group_bucket && BUCKETS.includes(def.group_bucket) ? def.group_bucket : 'month') : null
+    // Date groups are the first day of the bucket; ordered oldest → newest.
+    const groupSql = bucket ? `date_trunc('${bucket}', ${g.sql})::date` : g.sql
+    const selects = [`${groupSql} AS "group"`]
+    const columns: ReportResult['columns'] = [{ key: 'group', label: bucket ? `${g.label} (${bucket})` : g.label, type: bucket ? 'date' : g.type }]
     measures.forEach((m, i) => {
       const key = `m${i}`
       if (m.fn === 'count') {
@@ -380,7 +385,7 @@ export async function runReport(def: ReportDefinition): Promise<ReportResult> {
         columns.push({ key, label: `${m.fn === 'sum' ? 'Total' : m.fn === 'avg' ? 'Average' : m.fn === 'min' ? 'Lowest' : 'Highest'} ${mf.label.toLowerCase()}`, type: mf.type })
       }
     })
-    const order = def.sort && def.sort.field === 'group' ? `1 ${def.sort.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST` : `2 DESC NULLS LAST, 1 ASC`
+    const order = def.sort && def.sort.field === 'group' ? `1 ${def.sort.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST` : bucket ? `1 ASC NULLS LAST` : `2 DESC NULLS LAST, 1 ASC`
     const rows = await query<Record<string, unknown>>(`SELECT ${selects.join(', ')} FROM ${obj.from} WHERE ${whereSql} GROUP BY 1 ORDER BY ${order} LIMIT ${limit}`, params)
     return { object: obj.key, grouped: true, columns, rows, total: rows.length, truncated: rows.length >= limit }
   }

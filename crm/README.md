@@ -221,7 +221,8 @@ were won in range, ready to refine, group, export or save.
 **Reports → New report** (or any tile) opens the report builder. A report is: an **object**
 (deals, contacts, companies, tasks & activity, outcomes), any number of **filters** (all must
 match), either a list with chosen **columns** and a sort, or a **group by** with totals (count,
-sum, average, lowest, highest of any numeric field). Results are a table with clickable rows,
+sum, average, lowest, highest of any numeric field). Grouping by a date field buckets the
+rows into date ranges: per day, week, month (default), quarter or year, oldest first. Results are a table with clickable rows,
 a CSV button and a **Copy link** that encodes the whole definition in the URL. **Save** stores
 the report for the whole team; saved reports are listed on the Reports page.
 

@@ -6,10 +6,21 @@ import { useQuery } from '../hooks'
 import { useRefData } from '../refdata'
 import { useToast } from '../components/ui'
 import type { Product } from '../../shared/types'
-import { MEASURE_LABEL, OP_LABEL, decodeDef, encodeDef, opsFor, type FieldType, type FilterOp, type ReportDefinition, type ReportFieldMeta, type ReportFilter, type ReportMeasure, type ReportObject, type ReportObjectMeta, type ReportResult, type SavedReport } from '../../shared/reportdef'
+import { DATE_BUCKETS, MEASURE_LABEL, OP_LABEL, decodeDef, encodeDef, opsFor, type DateBucket, type FieldType, type FilterOp, type ReportDefinition, type ReportFieldMeta, type ReportFilter, type ReportMeasure, type ReportObject, type ReportObjectMeta, type ReportResult, type SavedReport } from '../../shared/reportdef'
 import { downloadCsv } from './Reports'
 
 const DETAIL_PATH: Partial<Record<ReportObject, string>> = { deals: '/deals', contacts: '/contacts', companies: '/companies' }
+
+function formatBucket(iso: string, bucket: DateBucket): string {
+  const d = new Date(iso + 'T00:00:00')
+  switch (bucket) {
+    case 'day': return fmtDate(iso)
+    case 'week': return `Week of ${fmtDate(iso)}`
+    case 'month': return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+    case 'quarter': return `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`
+    case 'year': return String(d.getFullYear())
+  }
+}
 
 function formatCell(v: unknown, type: FieldType): string {
   if (v === null || v === undefined || v === '') return '—'
@@ -242,8 +253,14 @@ export function ReportBuilderPage() {
               <div className="row wrap">
                 <select className="select sm" value={def.group_by ?? ''} onChange={(e) => update({ group_by: e.target.value || null, measures: e.target.value ? measures : undefined, sort: e.target.value ? null : obj.default_sort })}>
                   <option value="">No grouping (list rows)</option>
-                  {obj.fields.filter((f) => f.groupable).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                  <optgroup label="By value">{obj.fields.filter((f) => f.groupable && !DATEY.includes(f.type)).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>
+                  <optgroup label="By date range">{obj.fields.filter((f) => f.groupable && DATEY.includes(f.type)).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>
                 </select>
+                {def.group_by && DATEY.includes(fieldByKey.get(def.group_by)?.type ?? 'text') && (
+                  <select className="select sm" value={def.group_bucket ?? 'month'} onChange={(e) => update({ group_bucket: e.target.value as DateBucket })} title="Size of each date range">
+                    {DATE_BUCKETS.map((b) => <option key={b} value={b}>per {b}</option>)}
+                  </select>
+                )}
                 {def.group_by && measures.map((m, i) => (
                   <span key={i} className="row">
                     <select className="select sm" value={m.fn} onChange={(e) => setMeasure(i, { fn: e.target.value as ReportMeasure['fn'], field: e.target.value === 'count' ? undefined : m.field ?? obj.fields.find((f) => NUMERIC.includes(f.type))?.key })}>
@@ -303,7 +320,7 @@ export function ReportBuilderPage() {
                     const path = !result.grouped && DETAIL_PATH[result.object] && r.id ? `${DETAIL_PATH[result.object]}/${r.id}` : null
                     return (
                       <tr key={String(r.id ?? i)} className={path ? 'clickable' : ''} onClick={path ? () => navigate(path) : undefined}>
-                        {result.columns.map((c) => <td key={c.key} className={NUMERIC.includes(c.type) ? 'num' : ''}>{formatCell(r[c.key], c.type)}</td>)}
+                        {result.columns.map((c) => <td key={c.key} className={NUMERIC.includes(c.type) ? 'num' : ''}>{result.grouped && c.key === 'group' && r.group && DATEY.includes(fieldByKey.get(def.group_by ?? '')?.type ?? 'text') ? formatBucket(String(r.group).slice(0, 10), def.group_bucket ?? 'month') : formatCell(r[c.key], c.type)}</td>)}
                       </tr>
                     )
                   })}
