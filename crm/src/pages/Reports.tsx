@@ -1,23 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, qs } from '../api'
-import { compactMoney, money, pct, relative } from '../format'
+import { compactMoney, money, pct } from '../format'
 import { useQuery } from '../hooks'
 import { useRefData } from '../refdata'
 import { OwnerSelect } from '../components/Pickers'
 import { Stat } from '../components/ui'
-import type { CycleSplitRow, Product, ReportBasis, ReportSummary } from '../../shared/types'
+import type { Product, ReportBasis, ReportSummary } from '../../shared/types'
 import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
-import { fmtDate } from '../format'
-
-const SERIES = { won: '#1baf7a', lost: '#e34948', s1: '#2a78d6' }
-const FORECAST_LABEL: Record<string, string> = { commit: 'Commit', best_case: 'Best case', pipeline: 'Pipeline', closed: 'Closed', omitted: 'Omitted' }
-
-function monthLabel(m: string): string {
-  const [y, mo] = m.split('-')
-  return new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' })
-}
+import { encodeDef, type ReportDefinition, type ReportFilter, type SavedReport } from '../../shared/reportdef'
 
 function isoDaysAgo(n: number): string {
   const d = new Date()
@@ -42,10 +33,6 @@ export function downloadCsv(filename: string, input: ReadonlyArray<object>): voi
   URL.revokeObjectURL(a.href)
 }
 
-function CsvButton({ name, rows }: { name: string; rows: ReadonlyArray<object> }) {
-  return <button className="btn ghost sm" style={{ marginLeft: 8 }} disabled={!rows.length} onClick={() => downloadCsv(`${name}.csv`, rows)} title="Download this table as CSV">⤓ CSV</button>
-}
-
 /** "vs prior period" line for a stat tile. */
 function Delta({ now, prev, money: isMoney, pctPoints, invert }: { now: number | null; prev: number | null | undefined; money?: boolean; pctPoints?: boolean; invert?: boolean }) {
   if (now === null || prev === null || prev === undefined) return <span className="muted">no prior period</span>
@@ -57,29 +44,12 @@ function Delta({ now, prev, money: isMoney, pctPoints, invert }: { now: number |
   return <span className={good ? 'good' : 'error'}>{txt}{rel} vs prior period</span>
 }
 
-const BASIS_LABEL: Record<ReportBasis, string> = { closed: 'Closed in range', created: 'Created in range', expected: 'Expected to close in range' }
 const days = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `${Math.round(n)}d`)
-
-function CycleSplit({ rows }: { rows: CycleSplitRow[] }) {
-  const max = Math.max(1, ...rows.map((r) => r.won_median_days ?? 0))
-  return (
-    <table className="table">
-      <thead><tr><th></th><th className="num">Won</th><th className="num">Median</th><th className="num">Avg</th><th className="num">Lost</th><th className="num">Lost median</th><th style={{ width: '30%' }}></th></tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.key}>
-            <td>{r.label}</td><td className="num">{r.won_n}</td><td className="num">{days(r.won_median_days)}</td><td className="num">{days(r.won_avg_days)}</td><td className="num">{r.lost_n}</td><td className="num">{days(r.lost_median_days)}</td>
-            <td><div className="track"><div className="fill" style={{ width: `${((r.won_median_days ?? 0) / max) * 100}%`, background: SERIES.won }} /></div></td>
-          </tr>
-        ))}
-        {!rows.length && <tr><td colSpan={7} className="empty">No closed deals with a measurable cycle in range.</td></tr>}
-      </tbody>
-    </table>
-  )
-}
+const BASIS_FIELD: Record<ReportBasis, string> = { closed: 'closed_at', created: 'created_at', expected: 'expected_close_date' }
+const OBJECT_LABEL: Record<string, string> = { deals: 'Deals', contacts: 'Contacts', companies: 'Companies', activities: 'Tasks & activity', outcomes: 'Outcomes' }
 
 export function ReportsPage() {
-  const { pipelines } = useRefData()
+  const { pipelines, users } = useRefData()
   const [params, setParams] = useSearchParams()
   const get = (k: string, d = '') => params.get(k) ?? d
   const setParam = (k: string, v: string | null) => {
@@ -103,8 +73,8 @@ export function ReportsPage() {
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const ecosystems = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/companies/ecosystems'), [])
   const sources = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/deals/lead-sources'), [])
+  const saved = useQuery(() => api.get<SavedReport[]>('/api/reports/saved'), [])
   const stages = useMemo(() => (pipelines.find((p) => p.id === pipelineId) ?? pipelines.find((p) => p.is_default) ?? pipelines[0])?.stages ?? [], [pipelines, pipelineId])
-  const [cycleSplit, setCycleSplit] = useState<keyof ReportSummary['cycle']['by']>('deal_type')
   const url = `/api/reports/summary${qs({ pipeline_id: pipelineId, owner_id: owner, from, to, basis, deal_type: dealType, lead_source: leadSource, product_id: productId, ecosystem, partner_type: partnerType, stage_id: stageId })}`
   const { data: s, error, loading } = useQuery(() => api.get<ReportSummary>(url), [url])
   const preset = (days: number) => {
@@ -113,12 +83,47 @@ export function ReportsPage() {
     next.set('to', isoDaysAgo(0))
     setParams(next, { replace: true })
   }
-  const tipStyle = { fontSize: 12, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)' }
+
+  // ---- Tile → report links. Each tile opens the custom report whose rows make up its number, carrying the page filters. ----
+  const productName = products.data?.items.find((p) => p.id === productId)?.name
+  const stageName = stages.find((x) => x.id === stageId)?.name
+  const pipelineName = pipelines.find((p) => p.id === pipelineId)?.name
+  const ownerName = users.find((u) => u.id === owner)?.name
+  const common: ReportFilter[] = useMemo(() => {
+    const f: ReportFilter[] = []
+    if (pipelineName) f.push({ field: 'pipeline', op: 'eq', value: pipelineName })
+    if (ownerName) f.push({ field: 'owner', op: 'eq', value: ownerName })
+    if (dealType) f.push({ field: 'deal_type', op: 'eq', value: dealType })
+    if (leadSource) f.push({ field: 'lead_source', op: 'eq', value: leadSource })
+    if (productName) f.push({ field: 'products', op: 'contains', value: productName })
+    if (ecosystem) f.push({ field: 'ecosystems', op: 'contains', value: ecosystem })
+    if (partnerType) f.push({ field: 'partner_type', op: 'eq', value: partnerType })
+    if (stageName) f.push({ field: 'stage', op: 'eq', value: stageName })
+    return f
+  }, [pipelineName, ownerName, dealType, leadSource, productName, ecosystem, partnerType, stageName])
+  const inRange: ReportFilter = { field: BASIS_FIELD[basis], op: 'between', value: [from, to] }
+  const today = isoDaysAgo(0)
+  const in90 = isoDaysAgo(-90)
+  const report = (filters: ReportFilter[], columns: string[], sort: { field: string; dir: 'asc' | 'desc' }): string => {
+    const def: ReportDefinition = { object: 'deals', filters: [...common, ...filters], columns, sort }
+    return `/reports/build?def=${encodeDef(def)}`
+  }
+  const openWindow: ReportFilter[] = basis === 'expected' ? [inRange] : []
+  const tiles = {
+    open: report([{ field: 'status', op: 'eq', value: 'open' }, ...openWindow], ['title', 'company', 'stage', 'owner', 'amount', 'weighted', 'expected_close_date'], { field: 'amount', dir: 'desc' }),
+    won: report([{ field: 'status', op: 'eq', value: 'won' }, inRange], ['title', 'company', 'owner', 'amount', 'contract_value', 'closed_at'], { field: 'closed_at', dir: 'desc' }),
+    winRate: report([{ field: 'status', op: 'in', value: ['won', 'lost'] }, inRange], ['title', 'company', 'status', 'lost_reason', 'amount', 'closed_at'], { field: 'status', dir: 'desc' }),
+    cycle: report([{ field: 'status', op: 'eq', value: 'won' }, inRange, { field: 'cycle_days', op: 'not_null' }], ['title', 'company', 'amount', 'created_at', 'closed_at', 'cycle_days'], { field: 'cycle_days', dir: 'desc' }),
+    mrr: report([{ field: 'status', op: 'eq', value: 'won' }, { field: 'mrr', op: 'gt', value: 0 }, { field: 'contract_end_date', op: 'gte', value: today }], ['title', 'company', 'mrr', 'contract_start_date', 'contract_months', 'contract_end_date'], { field: 'mrr', dir: 'desc' }),
+    pipelineMrr: report([{ field: 'status', op: 'eq', value: 'open' }, { field: 'mrr', op: 'gt', value: 0 }, ...openWindow], ['title', 'company', 'stage', 'mrr', 'amount', 'expected_close_date'], { field: 'mrr', dir: 'desc' }),
+    contractValue: report([{ field: 'status', op: 'eq', value: 'won' }, inRange], ['title', 'company', 'amount', 'contract_value', 'contract_months', 'closed_at'], { field: 'contract_value', dir: 'desc' }),
+    ending: report([{ field: 'status', op: 'eq', value: 'won' }, { field: 'contract_end_date', op: 'between', value: [today, in90] }], ['title', 'company', 'owner', 'mrr', 'contract_end_date', 'renewal_of'], { field: 'contract_end_date', dir: 'asc' }),
+  }
 
   return (
     <>
-      <div className="topbar"><h1>Reports</h1></div>
-      <div className="content viz-root">
+      <div className="topbar"><h1>Reports</h1><span className="right row"><Link className="btn primary sm" to="/reports/build">+ New report</Link></span></div>
+      <div className="content">
         <div className="toolbar">
           <select className="select" value={pipelineId} onChange={(e) => { setParam('pipeline', e.target.value); setParam('stage', null) }}>
             <option value="">Default pipeline</option>
@@ -175,355 +180,54 @@ export function ReportsPage() {
           <>
             <p className="muted small" style={{ marginBottom: 12 }}>
               {basis === 'expected'
-                ? <>Everything below covers deals <strong>expected to close</strong> between {from} and {to}, open and closed: this is the forecast view.</>
-                : <>Open-pipeline figures are as of now. Won/lost, win rate, cycle time and activity counts cover deals <strong>{basis === 'created' ? 'created' : 'closed'}</strong> between {from} and {to}.</>}
-              {extraFilters > 0 && <> Filtered by {[dealType && DEAL_TYPE_LABEL[dealType as keyof typeof DEAL_TYPE_LABEL], leadSource, products.data?.items.find((p) => p.id === productId)?.name, ecosystem, partnerType, stages.find((x) => x.id === stageId)?.name].filter(Boolean).join(' · ')}.</>}
+                ? <>Figures cover deals <strong>expected to close</strong> between {from} and {to}, open and closed: this is the forecast view.</>
+                : <>Open-pipeline figures are as of now. Won, win rate and cycle time cover deals <strong>{basis === 'created' ? 'created' : 'closed'}</strong> between {from} and {to}.</>}
+              {extraFilters > 0 && <> Filtered by {[dealType && DEAL_TYPE_LABEL[dealType as keyof typeof DEAL_TYPE_LABEL], leadSource, productName, ecosystem, partnerType, stageName].filter(Boolean).join(' · ')}.</>}
+              {' '}Click a tile to open the deals behind it as a report you can refine and save.
             </p>
             <div className="grid c4" style={{ marginBottom: 16 }}>
-              <Stat label={basis === 'expected' ? 'Open in window' : 'Open pipeline'} value={compactMoney(s.open_value)} sub={<>{s.open_deals} deals · {compactMoney(s.weighted_value)} weighted{basis === 'expected' && <><br /><Delta now={s.open_value} prev={s.previous?.open_value} money /></>}</>} />
-              <Stat label="Won" value={compactMoney(s.won_value)} sub={<>{s.won_deals} deals · lost {s.lost_deals} ({compactMoney(s.lost_value)})<br /><Delta now={s.won_value} prev={s.previous?.won_value} money /></>} />
-              <Stat label="Win rate" value={pct(s.win_rate)} sub={<>{s.avg_deal_size ? `avg won deal ${money(s.avg_deal_size)}` : 'no closed deals in range'}<br /><Delta now={s.win_rate} prev={s.previous?.win_rate} pctPoints /></>} />
-              <Stat label="Sales cycle (median)" value={s.cycle.won_median_days === null ? '—' : `${Math.round(s.cycle.won_median_days)} days`} sub={<>{s.cycle.won_median_days === null ? 'needs won deals with a create → close span' : `avg ${days(s.cycle.won_avg_days)} · velocity ${s.velocity_per_day ? `${compactMoney(s.velocity_per_day)}/day` : '—'}`}<br /><Delta now={s.cycle.won_median_days} prev={s.previous?.median_cycle_days} invert /></>} />
+              <Stat to={tiles.open} label={basis === 'expected' ? 'Open in window' : 'Open pipeline'} value={compactMoney(s.open_value)} sub={<>{s.open_deals} deals · {compactMoney(s.weighted_value)} weighted{basis === 'expected' && <><br /><Delta now={s.open_value} prev={s.previous?.open_value} money /></>}</>} />
+              <Stat to={tiles.won} label="Won" value={compactMoney(s.won_value)} sub={<>{s.won_deals} deals · lost {s.lost_deals} ({compactMoney(s.lost_value)})<br /><Delta now={s.won_value} prev={s.previous?.won_value} money /></>} />
+              <Stat to={tiles.winRate} label="Win rate" value={pct(s.win_rate)} sub={<>{s.avg_deal_size ? `avg won deal ${money(s.avg_deal_size)}` : 'no closed deals in range'}<br /><Delta now={s.win_rate} prev={s.previous?.win_rate} pctPoints /></>} />
+              <Stat to={tiles.cycle} label="Sales cycle (median)" value={s.cycle.won_median_days === null ? '—' : `${Math.round(s.cycle.won_median_days)} days`} sub={<>{s.cycle.won_median_days === null ? 'needs won deals with a create → close span' : `avg ${days(s.cycle.won_avg_days)} · velocity ${s.velocity_per_day ? `${compactMoney(s.velocity_per_day)}/day` : '—'}`}<br /><Delta now={s.cycle.won_median_days} prev={s.previous?.median_cycle_days} invert /></>} />
             </div>
             {s.previous && <p className="muted small" style={{ marginTop: -8, marginBottom: 12 }}>Prior period: {s.previous.from} to {s.previous.to}, same filters.</p>}
 
             <div className="grid c4" style={{ marginBottom: 16 }}>
-              <Stat label="Monthly recurring" value={compactMoney(s.recurring.mrr)} sub={<>{compactMoney(s.recurring.arr)} annualised · {s.recurring.active_contracts} running contract{s.recurring.active_contracts === 1 ? '' : 's'}<br /><Delta now={s.recurring.mrr} prev={s.previous?.mrr} money /></>} />
-              <Stat label="Recurring in pipeline" value={compactMoney(s.recurring.pipeline_mrr)} sub={`per month on open deals${basis === 'expected' ? ' in window' : ''}`} />
-              <Stat label="Contract value won" value={compactMoney(s.recurring.won_contract_value)} sub={`full term · ${compactMoney(s.recurring.won_first_year_value)} first year`} />
-              <Stat label="Ending within 90 days" value={compactMoney(s.recurring.ending_90.mrr)} sub={`per month across ${s.recurring.ending_90.deal_count} contract${s.recurring.ending_90.deal_count === 1 ? '' : 's'}`} />
-            </div>
-
-            <div className="grid c2" style={{ marginBottom: 16 }}>
-              <div className="card pad">
-                <div className="chart-title">Sales cycle</div>
-                <div className="chart-sub">Create → close for deals {BASIS_LABEL[basis].toLowerCase()}. Middle half of won deals: {days(s.cycle.won_p25_days)} to {days(s.cycle.won_p75_days)}. Lost deals linger a median {days(s.cycle.lost_median_days)}.</div>
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={s.cycle.histogram} margin={{ top: 8, right: 8, left: 8, bottom: 0 }} barCategoryGap="25%">
-                    <CartesianGrid vertical={false} stroke="var(--grid)" />
-                    <XAxis dataKey="bucket" tick={{ fontSize: 12, fill: 'var(--text-2)' }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--text-3)' }} axisLine={false} tickLine={false} width={32} />
-                    <Tooltip contentStyle={tipStyle} formatter={(v: number, name: string) => [v, name === 'won' ? 'Won' : 'Lost']} labelFormatter={(l: string) => `${l} days`} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v: string) => (v === 'won' ? 'Won' : 'Lost')} />
-                    <Bar dataKey="won" fill={SERIES.won} radius={[4, 4, 0, 0]} maxBarSize={40} />
-                    <Bar dataKey="lost" fill={SERIES.lost} radius={[4, 4, 0, 0]} maxBarSize={40} />
-                  </BarChart>
-                </ResponsiveContainer>
-                <table className="table" style={{ marginTop: 8 }}>
-                  <thead><tr><th>Stage</th><th className="num">Won deals</th><th className="num">Median days (won)</th><th className="num">Lost deals</th><th className="num">Median days (lost)</th></tr></thead>
-                  <tbody>
-                    {s.stage_durations.map((r) => (
-                      <tr key={r.stage_id}><td><span className="color-dot" style={{ background: r.color }} />{r.stage_name}</td><td className="num">{r.won_n}</td><td className="num">{days(r.won_median_days)}</td><td className="num">{r.lost_n}</td><td className="num">{days(r.lost_median_days)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="muted small" style={{ marginTop: 6 }}>Time spent in each stage by deals that closed in range. Where lost deals sit longer than won ones is where deals die.</div>
-              </div>
-              <div className="card pad">
-                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <div><div className="chart-title">Cycle by …</div><div className="chart-sub">Median create → close, split</div></div>
-                  <div className="seg">
-                    {([['deal_type', 'Deal type'], ['owner', 'Owner'], ['lead_source', 'Lead source'], ['ecosystem', 'Ecosystem']] as const).map(([k, label]) => <button key={k} className={cycleSplit === k ? 'active' : ''} onClick={() => setCycleSplit(k)}>{label}</button>)}
-                  </div>
-                </div>
-                <div style={{ marginTop: 8 }}><CycleSplit rows={s.cycle.by[cycleSplit]} /></div>
-                <div style={{ marginTop: 6, textAlign: 'right' }}><CsvButton name={`cycle-by-${cycleSplit}`} rows={s.cycle.by[cycleSplit]} /></div>
-              </div>
-            </div>
-
-            <div className="grid c2" style={{ marginBottom: 16 }}>
-              <div className="card">
-                <div className="card-h"><h2>Renewals</h2><span className="muted small right">open renewals by due date · outcomes {BASIS_LABEL[basis].toLowerCase()} <CsvButton name="upcoming-renewals" rows={s.renewals.upcoming.map((d) => ({ title: d.title, owner: d.owner_name, stage: d.stage_name, amount: d.amount, expected_close_date: d.expected_close_date }))} /></span></div>
-                <div className="card-b">
-                  <div className="grid c4" style={{ marginBottom: 12 }}>
-                    {s.renewals.due.map((w) => (
-                      <Stat key={w.window} label={w.window === 'overdue' ? 'Past due' : `Due in ${w.window} days`} value={compactMoney(w.total_amount)} sub={`${w.deal_count} renewal${w.deal_count === 1 ? '' : 's'}`} />
-                    ))}
-                  </div>
-                  <div className="grid c4" style={{ marginBottom: 12 }}>
-                    <Stat label="Renewal win rate" value={pct(s.renewals.win_rate)} sub={`${s.renewals.won_n} won · ${s.renewals.lost_n} lost`} />
-                    <Stat label="Renewed value" value={compactMoney(s.renewals.won_value)} sub={s.renewals.prior_value ? `replaced ${compactMoney(s.renewals.prior_value)}` : 'no prior contract linked'} />
-                    <Stat label="Uplift" value={s.renewals.uplift === null ? '—' : `${s.renewals.uplift >= 0 ? '+' : ''}${Math.round(s.renewals.uplift * 100)}%`} sub="renewed vs the contracts they replaced" />
-                    <Stat label="Churned" value={compactMoney(s.renewals.lost_value)} sub={`${s.renewals.lost_n} lost renewal${s.renewals.lost_n === 1 ? '' : 's'}${s.renewals.unrenewed_ending_90 ? ` · ${s.renewals.unrenewed_ending_90} contract(s) end within 90d with no renewal deal yet` : ''}`} />
-                  </div>
-                  <table className="table">
-                    <thead><tr><th>Renewal</th><th>Owner</th><th>Stage</th><th className="num">Value</th><th>Due</th></tr></thead>
-                    <tbody>
-                      {s.renewals.upcoming.map((d) => (
-                        <tr key={d.id}><td><Link to={`/deals/${d.id}`}>{d.title}</Link></td><td>{d.owner_name ?? '—'}</td><td>{d.stage_name}</td><td className="num">{money(d.amount)}</td><td className={d.expected_close_date && d.expected_close_date < isoDaysAgo(0) ? 'error' : ''}>{fmtDate(d.expected_close_date)}</td></tr>
-                      ))}
-                      {!s.renewals.upcoming.length && <tr><td colSpan={5} className="empty">No open renewal deals{extraFilters || owner ? ' match the filters' : ''}.</td></tr>}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <div className="card">
-                <div className="card-h"><h2>Lead sources</h2><span className="muted small right">created in range · open now · outcomes {BASIS_LABEL[basis].toLowerCase()} <CsvButton name="lead-sources" rows={s.lead_sources} /></span></div>
-                <table className="table">
-                  <thead><tr><th>Source</th><th className="num">Created</th><th className="num">Open</th><th className="num">Open value</th><th className="num">Won</th><th className="num">Won value</th><th className="num">Lost</th><th className="num">Win rate</th><th className="num">Median cycle</th></tr></thead>
-                  <tbody>
-                    {s.lead_sources.map((r) => (
-                      <tr key={r.lead_source}><td>{r.lead_source}</td><td className="num">{r.created_n}</td><td className="num">{r.open_n}</td><td className="num">{money(r.open_value)}</td><td className="num">{r.won_n}</td><td className="num">{money(r.won_value)}</td><td className="num">{r.lost_n}</td><td className="num">{pct(r.win_rate)}</td><td className="num">{days(r.median_cycle_days)}</td></tr>
-                    ))}
-                    {!s.lead_sources.length && <tr><td colSpan={9} className="empty">No deals match.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="grid c2" style={{ marginBottom: 16 }}>
-              <div className="card">
-                <div className="card-h"><h2>Stage conversion</h2><span className="muted small right">deals created in range, by the stages they entered <CsvButton name="stage-conversion" rows={s.conversion} /></span></div>
-                <table className="table">
-                  <thead><tr><th>Stage</th><th className="num">Entered</th><th className="num">Advanced</th><th className="num">Won from here</th><th className="num">Lost here</th><th className="num">Still here</th><th className="num">Conversion</th></tr></thead>
-                  <tbody>
-                    {s.conversion.map((r) => (
-                      <tr key={r.stage_id}><td><span className="color-dot" style={{ background: r.color }} />{r.stage_name}</td><td className="num">{r.entered}</td><td className="num">{r.advanced}</td><td className="num">{r.won_direct}</td><td className={`num ${r.lost_here ? 'error' : ''}`}>{r.lost_here}</td><td className="num">{r.still_here}</td><td className="num">{pct(r.conversion_rate)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="card-b small muted">Conversion = advanced ÷ (entered − still here). Stage moves in range: {s.moves.forward} forward, {s.moves.backward} backward, {s.moves.skipped} skipped a stage.</div>
-              </div>
-              <div className="card pad">
-                <div className="chart-title">Pipeline flow <CsvButton name="pipeline-flow" rows={s.flow_by_month} /></div>
-                <div className="chart-sub">Created vs closed per month, each on its own date. Filling or draining?</div>
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={s.flow_by_month.map((m) => ({ ...m, label: monthLabel(m.month) }))} margin={{ top: 8, right: 8, left: 8, bottom: 0 }} barCategoryGap="25%">
-                    <CartesianGrid vertical={false} stroke="var(--grid)" />
-                    <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'var(--text-2)' }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--text-3)' }} axisLine={false} tickLine={false} width={32} />
-                    <Tooltip contentStyle={tipStyle} formatter={(v: number, name: string) => [v, name === 'created_n' ? 'Created' : name === 'won_n' ? 'Won' : 'Lost']} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v: string) => (v === 'created_n' ? 'Created' : v === 'won_n' ? 'Won' : 'Lost')} />
-                    <Bar dataKey="created_n" fill={SERIES.s1} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                    <Bar dataKey="won_n" fill={SERIES.won} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                    <Bar dataKey="lost_n" fill={SERIES.lost} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  </BarChart>
-                </ResponsiveContainer>
-                <table className="table" style={{ marginTop: 8 }}>
-                  <thead><tr><th>Month</th><th className="num">Created</th><th className="num">Created value</th><th className="num">Won</th><th className="num">Lost</th><th className="num">Net deals</th></tr></thead>
-                  <tbody>
-                    {s.flow_by_month.slice(-12).map((m) => (
-                      <tr key={m.month}><td>{monthLabel(m.month)}</td><td className="num">{m.created_n}</td><td className="num">{money(m.created_value)}</td><td className="num">{m.won_n}</td><td className="num">{m.lost_n}</td><td className={`num ${m.created_n - m.won_n - m.lost_n < 0 ? 'error' : ''}`}>{m.created_n - m.won_n - m.lost_n > 0 ? '+' : ''}{m.created_n - m.won_n - m.lost_n}</td></tr>
-                    ))}
-                    {s.flow_by_month.length > 12 && <tr><td colSpan={6} className="muted small">Last 12 months shown; the chart and CSV cover the whole range.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="card" style={{ marginBottom: 16 }}>
-              <div className="card-h"><h2>Close-date slippage</h2><span className="muted small right">expected close dates changed in range (from the audit log) <CsvButton name="slippage" rows={s.slippage.offenders} /></span></div>
-              <div className="card-b">
-                <div className="grid c4" style={{ marginBottom: 12 }}>
-                  <Stat label="Deals pushed" value={s.slippage.deals_pushed} sub={`${s.slippage.pushes} push${s.slippage.pushes === 1 ? '' : 'es'} in total`} />
-                  <Stat label="Average push" value={s.slippage.avg_days_pushed === null ? '—' : `${Math.round(s.slippage.avg_days_pushed)} days`} sub="per change that moved a date later" />
-                  <Stat label="Pulled in" value={s.slippage.pulled_in} sub="changes that moved a close date earlier" />
-                  <Stat label="Repeat offenders" value={s.slippage.offenders.filter((o) => o.pushes > 1).length} sub="deals pushed more than once" />
-                </div>
-                <table className="table">
-                  <thead><tr><th>Deal</th><th>Owner</th><th>Stage</th><th className="num">Pushes</th><th className="num">Days pushed</th><th>Now expected</th></tr></thead>
-                  <tbody>
-                    {s.slippage.offenders.map((o) => (
-                      <tr key={o.deal_id}><td><Link to={`/deals/${o.deal_id}`}>{o.title}</Link></td><td>{o.owner_name ?? '—'}</td><td>{o.stage_name ?? '—'}</td><td className="num">{o.pushes}</td><td className="num">{o.days_pushed}</td><td>{fmtDate(o.expected_close_date)}</td></tr>
-                    ))}
-                    {!s.slippage.offenders.length && <tr><td colSpan={6} className="empty">No close dates were pushed in range.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="grid c2" style={{ marginBottom: 16 }}>
-              <div className="card pad">
-                <div className="chart-title">Pipeline by stage <CsvButton name="pipeline-by-stage" rows={s.by_stage} /></div>
-                <div className="chart-sub">Open value per stage; weighted = value × stage probability</div>
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={s.by_stage.filter((r) => r.stage_kind === 'open')} margin={{ top: 8, right: 8, left: 8, bottom: 0 }} barCategoryGap="30%">
-                    <CartesianGrid vertical={false} stroke="var(--grid)" />
-                    <XAxis dataKey="stage_name" tick={{ fontSize: 12, fill: 'var(--text-2)' }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={(v: number) => compactMoney(v)} tick={{ fontSize: 11, fill: 'var(--text-3)' }} axisLine={false} tickLine={false} width={56} />
-                    <Tooltip contentStyle={tipStyle} formatter={(v: number, name: string) => [money(v), name === 'total_amount' ? 'Total' : 'Weighted']} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v: string) => (v === 'total_amount' ? 'Total' : 'Weighted')} />
-                    <Bar dataKey="total_amount" fill={SERIES.s1} radius={[4, 4, 0, 0]} maxBarSize={48} />
-                    <Bar dataKey="weighted_amount" fill="#9ec5f4" radius={[4, 4, 0, 0]} maxBarSize={48} />
-                  </BarChart>
-                </ResponsiveContainer>
-                <table className="table" style={{ marginTop: 8 }}>
-                  <thead><tr><th>Stage</th><th className="num">Deals</th><th className="num">Value</th><th className="num">Weighted</th><th className="num">Avg days in stage</th></tr></thead>
-                  <tbody>
-                    {s.by_stage.map((r) => (
-                      <tr key={r.stage_id}><td><span className="color-dot" style={{ background: r.color }} />{r.stage_name} <span className="muted small">{r.probability}%</span></td><td className="num">{r.deal_count}</td><td className="num">{money(r.total_amount)}</td><td className="num">{r.stage_kind === 'open' ? money(r.weighted_amount) : '—'}</td><td className="num">{r.avg_days_in_stage === null ? '—' : Math.round(r.avg_days_in_stage)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="card pad">
-                <div className="chart-title">Won vs lost by month <CsvButton name="won-lost-by-month" rows={s.won_by_month} /></div>
-                <div className="chart-sub">Closed deals by close date</div>
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={s.won_by_month.map((m) => ({ ...m, label: monthLabel(m.month) }))} margin={{ top: 8, right: 8, left: 8, bottom: 0 }} barCategoryGap="30%">
-                    <CartesianGrid vertical={false} stroke="var(--grid)" />
-                    <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'var(--text-2)' }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={(v: number) => compactMoney(v)} tick={{ fontSize: 11, fill: 'var(--text-3)' }} axisLine={false} tickLine={false} width={56} />
-                    <Tooltip contentStyle={tipStyle} formatter={(v: number, name: string) => [money(v), name === 'won_amount' ? 'Won' : 'Lost']} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v: string) => (v === 'won_amount' ? 'Won' : 'Lost')} />
-                    <Bar dataKey="won_amount" fill={SERIES.won} radius={[4, 4, 0, 0]} maxBarSize={40} />
-                    <Bar dataKey="lost_amount" fill={SERIES.lost} radius={[4, 4, 0, 0]} maxBarSize={40} />
-                  </BarChart>
-                </ResponsiveContainer>
-                <table className="table" style={{ marginTop: 8 }}>
-                  <thead><tr><th>Month</th><th className="num">Won</th><th className="num">Won value</th><th className="num">Lost</th><th className="num">Lost value</th><th className="num">Win rate</th></tr></thead>
-                  <tbody>
-                    {s.won_by_month.map((m) => (
-                      <tr key={m.month}><td>{monthLabel(m.month)}</td><td className="num">{m.won_count}</td><td className="num">{money(m.won_amount)}</td><td className="num">{m.lost_count}</td><td className="num">{money(m.lost_amount)}</td><td className="num">{pct(m.won_count + m.lost_count ? m.won_count / (m.won_count + m.lost_count) : null)}</td></tr>
-                    ))}
-                    {!s.won_by_month.length && <tr><td colSpan={6} className="empty">No closed deals in range.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="grid c3" style={{ marginBottom: 16 }}>
-              <div className="card pad">
-                <div className="chart-title">Forecast categories</div>
-                <div className="chart-sub">Open deals grouped by their stage's forecast category</div>
-                <div className="bars">
-                  {s.by_forecast.map((f) => {
-                    const max = Math.max(1, ...s.by_forecast.map((x) => x.total_amount))
-                    return (
-                      <div key={f.category} className="bar-row">
-                        <span>{FORECAST_LABEL[f.category] ?? f.category}</span>
-                        <div className="track"><div className="fill" style={{ width: `${(f.total_amount / max) * 100}%`, background: SERIES.s1 }} /></div>
-                        <span className="val">{f.deal_count} · {compactMoney(f.total_amount)}</span>
-                      </div>
-                    )
-                  })}
-                  {!s.by_forecast.length && <div className="muted small">No open deals.</div>}
-                </div>
-              </div>
-              <div className="card pad">
-                <div className="chart-title">Funnel</div>
-                <div className="chart-sub">Of deals created in range, how many reached each stage</div>
-                <div className="bars">
-                  {s.funnel.map((f, i) => {
-                    const first = s.funnel[0]?.reached || 1
-                    const prev = i === 0 ? f.reached : s.funnel[i - 1].reached
-                    return (
-                      <div key={f.stage_id} className="bar-row">
-                        <span className="truncate">{f.stage_name}</span>
-                        <div className="track"><div className="fill" style={{ width: `${(f.reached / first) * 100}%`, background: SERIES.s1 }} /></div>
-                        <span className="val">{f.reached} <span className="muted">({prev ? Math.round((f.reached / prev) * 100) : 0}%)</span></span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-              <div className="card pad">
-                <div className="chart-title">Lost reasons</div>
-                <div className="chart-sub">Deals lost in range</div>
-                <div className="bars">
-                  {s.lost_reasons.map((r) => {
-                    const max = Math.max(1, ...s.lost_reasons.map((x) => x.deal_count))
-                    return (
-                      <div key={r.reason} className="bar-row">
-                        <span className="truncate">{r.reason}</span>
-                        <div className="track"><div className="fill" style={{ width: `${(r.deal_count / max) * 100}%`, background: SERIES.lost }} /></div>
-                        <span className="val">{r.deal_count} · {compactMoney(r.total_amount)}</span>
-                      </div>
-                    )
-                  })}
-                  {!s.lost_reasons.length && <div className="muted small">No lost deals in range.</div>}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid c2" style={{ marginBottom: 16 }}>
-              <div className="card">
-                <div className="card-h"><h2>Leaderboard</h2><span className="muted small right">won in range · open now <CsvButton name="leaderboard" rows={s.by_owner} /></span></div>
-                <table className="table">
-                  <thead><tr><th>Owner</th><th className="num">Won</th><th className="num">Won value</th><th className="num">Lost</th><th className="num">Open</th><th className="num">Open value</th><th className="num">Activities</th></tr></thead>
-                  <tbody>
-                    {s.by_owner.map((o) => (
-                      <tr key={o.owner_id ?? 'none'}><td>{o.owner_name}</td><td className="num">{o.won_count}</td><td className="num">{money(o.won_value)}</td><td className="num">{o.lost_count}</td><td className="num">{o.open_count}</td><td className="num">{money(o.open_value)}</td><td className="num">{o.activities}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="card">
-                <div className="card-h"><h2>Activity mix</h2><span className="muted small right">logged in range</span></div>
-                <div className="card-b">
-                  <div className="bars">
-                    {s.activity_by_type.map((a) => {
-                      const max = Math.max(1, ...s.activity_by_type.map((x) => x.count))
-                      return (
-                        <div key={a.type} className="bar-row">
-                          <span>{a.type}</span>
-                          <div className="track"><div className="fill" style={{ width: `${(a.count / max) * 100}%`, background: SERIES.s1 }} /></div>
-                          <span className="val">{a.count}</span>
-                        </div>
-                      )
-                    })}
-                    {!s.activity_by_type.length && <div className="muted small">No activity in range.</div>}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid c2" style={{ marginBottom: 16 }}>
-              <div className="card">
-                <div className="card-h"><h2>By deal type</h2><span className="muted small right">new business vs renewal vs upsell <CsvButton name="by-deal-type" rows={s.by_deal_type} /></span></div>
-                <table className="table">
-                  <thead><tr><th>Type</th><th className="num">Open</th><th className="num">Open value</th><th className="num">Won</th><th className="num">Won value</th></tr></thead>
-                  <tbody>
-                    {s.by_deal_type.map((t) => (
-                      <tr key={t.deal_type}><td>{DEAL_TYPE_LABEL[t.deal_type]}</td><td className="num">{t.open_count}</td><td className="num">{money(t.open_value)}</td><td className="num">{t.won_count}</td><td className="num">{money(t.won_value)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="card">
-                <div className="card-h"><h2>Overdue</h2><span className="muted small right">close dates and activities past due</span></div>
-                <table className="table">
-                  <thead><tr><th>Deal</th><th>Owner</th><th>Flag</th></tr></thead>
-                  <tbody>
-                    {s.close_overdue_deals.map((d) => (
-                      <tr key={`c${d.id}`}><td><Link to={`/deals/${d.id}`}>{d.title}</Link></td><td>{d.owner_name ?? '—'}</td><td><span className="flag danger">close overdue · {fmtDate(d.expected_close_date)}</span></td></tr>
-                    ))}
-                    {s.activity_overdue_deals.map((d) => (
-                      <tr key={`a${d.id}`}><td><Link to={`/deals/${d.id}`}>{d.title}</Link></td><td>{d.owner_name ?? '—'}</td><td><span className="flag danger">{d.overdue_task_count} overdue activit{d.overdue_task_count === 1 ? 'y' : 'ies'}</span></td></tr>
-                    ))}
-                    {!s.close_overdue_deals.length && !s.activity_overdue_deals.length && <tr><td colSpan={3} className="empty">Nothing overdue.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="card" style={{ marginBottom: 16 }}>
-              <div className="card-h"><h2>Revenue by product</h2><span className="muted small right">line totals on open deals now, and on deals won in range <CsvButton name="revenue-by-product" rows={s.by_product} /></span></div>
-              <table className="table">
-                <thead><tr><th>Product</th><th>Pricing</th><th className="num">Open deals</th><th className="num">Open first-year value</th><th className="num">Won deals</th><th className="num">Won first-year value</th></tr></thead>
-                <tbody>
-                  {s.by_product.map((p) => (
-                    <tr key={p.product_id}><td>{p.product_name}</td><td className="muted small">{p.pricing_type.replace('_', ' ')}</td><td className="num">{p.open_deals}</td><td className="num">{money(p.open_amount)}</td><td className="num">{p.won_deals}</td><td className="num">{money(p.won_amount)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="card">
-              <div className="card-h"><h2>Rotting deals</h2><span className="muted small right">open deals idle past their stage limit <CsvButton name="rotting-deals" rows={s.stale_deals.map((d) => ({ title: d.title, stage: d.stage_name, owner: d.owner_name, amount: d.amount, last_activity_at: d.last_activity_at, stage_entered_at: d.stage_entered_at }))} /></span></div>
-              <table className="table">
-                <thead><tr><th>Deal</th><th>Stage</th><th>Owner</th><th className="num">Amount</th><th>Last activity</th><th>In stage since</th></tr></thead>
-                <tbody>
-                  {s.stale_deals.map((d) => (
-                    <tr key={d.id}><td><Link to={`/deals/${d.id}`}>{d.title}</Link></td><td>{d.stage_name}</td><td>{d.owner_name ?? '—'}</td><td className="num">{money(d.amount, d.currency)}</td><td className="error">{relative(d.last_activity_at) }</td><td>{relative(d.stage_entered_at)}</td></tr>
-                  ))}
-                  {!s.stale_deals.length && <tr><td colSpan={6} className="empty">Nothing is rotting.</td></tr>}
-                </tbody>
-              </table>
+              <Stat to={tiles.mrr} label="Monthly recurring" value={compactMoney(s.recurring.mrr)} sub={<>{compactMoney(s.recurring.arr)} annualised · {s.recurring.active_contracts} running contract{s.recurring.active_contracts === 1 ? '' : 's'}<br /><Delta now={s.recurring.mrr} prev={s.previous?.mrr} money /></>} />
+              <Stat to={tiles.pipelineMrr} label="Recurring in pipeline" value={compactMoney(s.recurring.pipeline_mrr)} sub={`per month on open deals${basis === 'expected' ? ' in window' : ''}`} />
+              <Stat to={tiles.contractValue} label="Contract value won" value={compactMoney(s.recurring.won_contract_value)} sub={`full term · ${compactMoney(s.recurring.won_first_year_value)} first year`} />
+              <Stat to={tiles.ending} label="Ending within 90 days" value={compactMoney(s.recurring.ending_90.mrr)} sub={`per month across ${s.recurring.ending_90.deal_count} contract${s.recurring.ending_90.deal_count === 1 ? '' : 's'}`} />
             </div>
           </>
         )}
+
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card-h"><h2>Custom reports</h2><span className="muted small right">any object · your filters, columns and grouping · shared with the team</span></div>
+          {saved.error && <div className="error-box" style={{ margin: 12 }}>{saved.error}</div>}
+          {saved.data && !saved.data.length && (
+            <div className="empty">
+              No saved reports yet. <Link to="/reports/build">Build one</Link>: pick deals, contacts, companies, tasks or outcomes, add filters, choose columns, group if you like, then save it here.
+            </div>
+          )}
+          {saved.data && saved.data.length > 0 && (
+            <table className="table">
+              <thead><tr><th>Report</th><th>Object</th><th>Filters</th><th>Grouped by</th><th>Created by</th><th></th></tr></thead>
+              <tbody>
+                {saved.data.map((r) => (
+                  <tr key={r.id}>
+                    <td><Link to={`/reports/build?id=${r.id}`}><strong>{r.name}</strong></Link></td>
+                    <td className="muted">{OBJECT_LABEL[r.definition.object] ?? r.definition.object}</td>
+                    <td className="muted">{r.definition.filters.length || '—'}</td>
+                    <td className="muted">{r.definition.group_by || '—'}</td>
+                    <td className="muted small">{r.created_by_name ?? '—'}</td>
+                    <td className="num"><Link className="btn sm ghost" to={`/reports/build?id=${r.id}`}>Open</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
     </>
   )

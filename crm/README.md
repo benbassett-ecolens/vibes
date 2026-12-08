@@ -14,10 +14,10 @@ enterprise sprawl is not.
 | --- | --- |
 | **Deals** | Kanban board per pipeline with drag-and-drop between stages, a sortable list view, search, owner filter, won/lost filter. Sort by board order, newest/oldest, A to Z / Z to A, or next-step due date (soonest or latest first; deals with no next step sort last). Cards show amount, days in stage, the next step's type and due date (subject on hover), overdue-task count, owner, and **rotting** (red edge when a deal sits idle past the stage's limit, as in Pipedrive). |
 | **Stages** | Any number of pipelines; each stage has a win probability (feeds the weighted pipeline), a kind (open / won / lost), a **forecast category** (pipeline / best case / commit, as in Salesforce), a rot-after-days limit, a colour, and drag-to-reorder. Moving a deal to a lost stage prompts for a lost reason. |
-| **Timestamps on everything** | Every table has `created_at` / `updated_at`. Every create, update, archive, delete, stage move and task completion is written to an **audit log** with the actor and a field-by-field before/after diff. Every stage move is also written to **deal stage history** with entered/exited times, so time-in-stage is exact. Deal, contact and company pages show a merged timeline of activities, stage moves and edits. |
+| **Timestamps on everything** | Every table has `created_at` / `updated_at`. Every create, update, archive, delete, stage move and task completion is written to an **audit log** with the actor and a field-by-field before/after diff. Every stage move is also written to **deal stage history** with entered/exited times, so time-in-stage is exact. Deal, contact and company pages show a merged timeline of activities, stage moves and edits; activities and tasks in the timeline can be edited in place. |
 | **Contacts & companies** | Sortable, searchable tables; detail pages with timeline, related deals and contacts; archive/restore. |
 | **Activities** | Notes, calls, emails, meetings and tasks against any deal/contact/company. Tasks and meetings have due dates and an assignee; the Tasks page shows open / overdue / today / completed, per owner. Logging activity resets a deal's rot timer. |
-| **Reports** | Pipeline by stage (value, weighted, average days in stage), won vs lost by month, win rate, average deal size, average sales cycle, sales velocity, forecast categories, funnel conversion, lost reasons, per-owner leaderboard with activity counts, activity mix, rotting deals. Filter by pipeline, owner and date range. |
+| **Reports** | Headline tiles (open pipeline, won, win rate, sales cycle, recurring revenue, contract value, contracts ending) that each link to the report behind the number, plus a **custom report builder** over deals, contacts, companies, tasks and outcomes: filters, columns, group-by with totals, CSV, shareable links and team-wide saved reports. |
 | **Sorting** | Every list endpoint accepts `sort` + `dir` against a per-endpoint whitelist; every table header toggles it. |
 | **Export** | CSV for deals, contacts, companies, activities, stage history and the full audit log. |
 | **Gmail & Calendar sync** | Each person connects their own Google account (Settings). Emails and calendar invites that involve a CRM contact are logged automatically as email/meeting activities on the right deal, with a link back to Gmail/Calendar. Meeting participants become contacts and are associated with companies by email domain; after every sync, unlinked contacts whose domain identifies a company are linked to it. Senders we cannot match are listed so you can create the contact in one click. Customer emails reset a deal's rot timer. |
@@ -202,26 +202,42 @@ simply shows a row of boxes.
 
 ## Reports
 
-Every number on the Reports page respects the same filter set: pipeline, owner, **deal type**,
-**lead source**, **product**, **ecosystem**, **partner type**, **stage**, a date range, and a
-**date basis** that decides what "in range" means: `closed` (close date, the default), `created`
-(creation date) or `expected` (expected close date, which also limits the open pipeline to the
-window: the forecast view). Filters are in the URL, so a view can be bookmarked or shared. Each
-table has a CSV button; the headline tiles show the change versus the prior period of the same
-length with the same filters.
+The Reports page is two rows of headline tiles plus **custom reports**. The tiles respect one
+filter set: pipeline, owner, **deal type**, **lead source**, **product**, **ecosystem**,
+**partner type**, **stage**, a date range, and a **date basis** that decides what "in range"
+means: `closed` (close date, the default), `created` (creation date) or `expected` (expected
+close date, which also limits the open pipeline to the window: the forecast view). Filters are
+in the URL, so a view can be bookmarked or shared. Tiles show the change versus the prior period
+of the same length with the same filters.
 
-Sections: headline tiles (open pipeline, won, win rate, median sales cycle), recurring revenue
-(MRR/ARR from monthly product lines on running contracts, recurring value in pipeline, full
-contract value won, contracts ending within 90 days), sales cycle (median, average, interquartile
-range, histogram, won vs lost, split by deal type / owner / lead source / ecosystem, median time
-per stage for won vs lost deals), renewals (due in 30/60/90 days and past due, renewal win rate,
-renewed value vs the contracts replaced, churn, contracts ending with no renewal deal), lead
-sources, stage conversion (of deals created in range: entered, advanced, won from here, lost
-here, still here, plus forward/backward/skipped moves), pipeline flow (created vs closed per
-month), close-date slippage (from the audit log: deals pushed, average push, pulled in, repeat
-offenders), then the original stage, month, forecast, funnel, lost reason, leaderboard,
-activity, deal type, overdue, product and rotting sections. Cycle lengths of zero (imported
-closed deals whose creation date equals their close date) are treated as unknown.
+Tiles: open pipeline, won, win rate, median sales cycle, monthly recurring (from monthly product
+lines on running contracts), recurring in pipeline, contract value won (full term), contracts
+ending within 90 days. **Every tile is a link**: it opens the custom report whose rows make up
+the number (same filters, sensible columns), so "Won $1.3M" turns into the list of the deals that
+were won in range, ready to refine, group, export or save.
+
+### Custom reports
+
+**Reports → New report** (or any tile) opens the report builder. A report is: an **object**
+(deals, contacts, companies, tasks & activity, outcomes), any number of **filters** (all must
+match), either a list with chosen **columns** and a sort, or a **group by** with totals (count,
+sum, average, lowest, highest of any numeric field). Results are a table with clickable rows,
+a CSV button and a **Copy link** that encodes the whole definition in the URL. **Save** stores
+the report for the whole team; saved reports are listed on the Reports page.
+
+Filter operators depend on the field type: text (contains, is, is empty…), choice fields (is,
+is any of), numbers and money (>, ≥, <, ≤, between), dates (between, in the last N days, in the
+next N days, on or after, on or before, is empty). Date comparisons are whole days.
+
+Each object exposes its own fields and the computed ones that matter: deals carry stage, status,
+forecast category, first-year value, weighted value, retainer, monthly recurring, full contract
+value, contract end date, days in stage, age, sales cycle, next step due, open next steps,
+activities in the last 30 days and the product list; companies carry contact, open / won / lost
+deal counts and values and last activity; contacts carry email domain, buying role, reports-to
+and activity counts; activities carry a state (open, overdue, done, logged) and days overdue;
+outcomes carry kind (SQL / won / lost), fees and billing month. The catalog is in
+`server/reports/engine.ts`; the client never sends SQL, only field keys and values that the
+server binds as parameters.
 
 ## Roles
 
@@ -483,9 +499,10 @@ PATCH/DELETE /api/google/connection   GET /api/google/unmatched   POST /api/goog
 GET /api/slack/status  POST /api/slack/{link|test|resend}   POST /api/slack/webhooks/{interactions|commands}  (Slack-signed)
 POST /api/internal/sync                                          (Bearer SYNC_SECRET; sync all + maintenance)
 GET  /api/reports/summary?pipeline_id&owner_id&from&to
+GET  /api/reports/meta   POST /api/reports/query   GET/POST /api/reports/saved   GET/PUT/DELETE /api/reports/saved/:id
 GET  /api/export/{deals|contacts|companies|activities|stage_history|audit_log}.csv
 ```
 
 ### Deal filters
 
-The Deals toolbar (board and list) filters by owner, flag, deal type, **stage**, **deal age** (created <7 days, 7–30, 30–90, >90 days), **product** (deals that carry that product line) and **company ecosystem** (Microsoft, Acumatica, NetSuite, …). Filters live in the URL so a filtered view can be bookmarked or shared. Ecosystems and partner type are fields on the company (set in the company form; the CSV importer fills them from the Ecosystem / Type columns).
+The Deals toolbar (board and list) filters by owner, flag, deal type, **stage**, a **date range** on created / expected close / closed / entered stage / last activity / updated, **deal age** (created <7 days, 7–30, 30–90, >90 days), **product** (deals that carry that product line) and **company ecosystem** (Microsoft, Acumatica, NetSuite, …). Filters live in the URL so a filtered view can be bookmarked or shared. Ecosystems and partner type are fields on the company (set in the company form; the CSV importer fills them from the Ecosystem / Type columns).

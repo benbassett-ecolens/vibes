@@ -1,6 +1,9 @@
 import { Router } from 'express'
 import { one, query } from '../db.js'
-import { badRequest, wrap } from '../http.js'
+import { z } from 'zod'
+import { badRequest, notFound, parse, wrap } from '../http.js'
+import { catalog, runReport, validateDefinition } from '../reports/engine.js'
+import type { ReportDefinition, SavedReport } from '../../shared/reportdef.js'
 import { DEAL_SELECT, FLAG_SQL, RETAINER_SQL } from './deals.js'
 import type { CycleSplitRow, Deal, ReportBasis, ReportSummary } from '../../shared/types.js'
 import { DEAL_TYPE_LABEL } from '../../shared/pricing.js'
@@ -541,3 +544,87 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
     }
     return out
 }
+
+// ---------- Custom reports ----------
+
+const reportDefSchema = z.object({
+  object: z.enum(['deals', 'contacts', 'companies', 'activities', 'outcomes']),
+  filters: z.array(z.object({ field: z.string().max(60), op: z.string().max(20), value: z.unknown().optional() })).max(30),
+  columns: z.array(z.string().max(60)).max(40),
+  group_by: z.string().max(60).nullable().optional(),
+  measures: z.array(z.object({ fn: z.enum(['count', 'sum', 'avg', 'min', 'max']), field: z.string().max(60).optional() })).max(10).optional(),
+  sort: z.object({ field: z.string().max(60), dir: z.enum(['asc', 'desc']) }).nullable().optional(),
+  limit: z.number().int().min(1).max(2000).optional(),
+})
+
+const SAVED_SELECT = `sr.id, sr.name, sr.definition, sr.created_by, u.name AS created_by_name, sr.created_at, sr.updated_at`
+
+/** Field catalog for the builder. */
+reportsRouter.get('/meta', (_req, res) => {
+  res.json({ objects: catalog() })
+})
+
+/** Run a report definition (unsaved or saved). */
+reportsRouter.post(
+  '/query',
+  wrap(async (req, res) => {
+    const def = parse(reportDefSchema, req.body) as ReportDefinition
+    res.json(await runReport(def))
+  }),
+)
+
+reportsRouter.get(
+  '/saved',
+  wrap(async (_req, res) => {
+    res.json(await query<SavedReport>(`SELECT ${SAVED_SELECT} FROM saved_reports sr LEFT JOIN users u ON u.id = sr.created_by ORDER BY lower(sr.name)`))
+  }),
+)
+
+reportsRouter.get(
+  '/saved/:id',
+  wrap(async (req, res) => {
+    const row = await one<SavedReport>(`SELECT ${SAVED_SELECT} FROM saved_reports sr LEFT JOIN users u ON u.id = sr.created_by WHERE sr.id = $1`, [req.params.id])
+    if (!row) throw notFound('Report')
+    res.json(row)
+  }),
+)
+
+const savedBody = z.object({ name: z.string().trim().min(1).max(120), definition: reportDefSchema })
+
+reportsRouter.post(
+  '/saved',
+  wrap(async (req, res) => {
+    const body = parse(savedBody, req.body)
+    validateDefinition(body.definition as ReportDefinition)
+    const row = await one<SavedReport>(
+      `WITH ins AS (INSERT INTO saved_reports (name, definition, created_by) VALUES ($1, $2, $3) RETURNING *)
+       SELECT ${SAVED_SELECT} FROM ins sr LEFT JOIN users u ON u.id = sr.created_by`,
+      [body.name, JSON.stringify(body.definition), req.user.id],
+    )
+    res.status(201).json(row)
+  }),
+)
+
+reportsRouter.put(
+  '/saved/:id',
+  wrap(async (req, res) => {
+    const body = parse(savedBody, req.body)
+    validateDefinition(body.definition as ReportDefinition)
+    const row = await one<SavedReport>(
+      `WITH up AS (UPDATE saved_reports SET name = $2, definition = $3 WHERE id = $1 RETURNING *)
+       SELECT ${SAVED_SELECT} FROM up sr LEFT JOIN users u ON u.id = sr.created_by`,
+      [req.params.id, body.name, JSON.stringify(body.definition)],
+    )
+    if (!row) throw notFound('Report')
+    res.json(row)
+  }),
+)
+
+reportsRouter.delete(
+  '/saved/:id',
+  wrap(async (req, res) => {
+    const rows = await query(`DELETE FROM saved_reports WHERE id = $1 RETURNING id`, [req.params.id])
+    if (!rows.length) throw notFound('Report')
+    res.status(204).end()
+  }),
+)

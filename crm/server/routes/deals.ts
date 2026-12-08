@@ -110,6 +110,9 @@ const AGE_SQL: Record<string, string> = {
   gt90: `d.created_at < now() - interval '90 days'`,
 }
 
+/** Date columns the Deals toolbar can range on. */
+const DATE_COLS: Record<string, string> = { created: 'd.created_at', expected: 'd.expected_close_date', closed: 'd.closed_at', updated: 'd.updated_at', stage: 'd.stage_entered_at', last_activity: 'd.last_activity_at' }
+
 /** Attention flags, computed in SQL so lists and reports agree with the board. */
 export const FLAG_SQL: Record<string, string> = {
   close_overdue: `s.kind = 'open' AND d.expected_close_date < CURRENT_DATE`,
@@ -145,6 +148,13 @@ function buildFilters(q: Record<string, unknown>): { where: string[]; params: un
   if (typeof q.ecosystem === 'string' && q.ecosystem) add('EXISTS (SELECT 1 FROM unnest(co.ecosystems) e WHERE lower(e) = lower(?))', q.ecosystem)
   if (typeof q.close_from === 'string' && q.close_from) add('d.expected_close_date >= ?', q.close_from)
   if (typeof q.close_to === 'string' && q.close_to) add('d.expected_close_date <= ?', q.close_to)
+  // Generic date range on a chosen date column (the Deals toolbar).
+  const dateCol = DATE_COLS[String(q.date_field)]
+  const isoDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
+  if (dateCol) {
+    if (typeof q.date_from === 'string' && isoDate.test(q.date_from)) add(`${dateCol} >= ?::date`, q.date_from)
+    if (typeof q.date_to === 'string' && isoDate.test(q.date_to)) add(`${dateCol} < ?::date + interval '1 day'`, q.date_to)
+  }
   return { where, params }
 }
 

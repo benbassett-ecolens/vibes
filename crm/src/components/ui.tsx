@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { initials } from '../format'
 
 // ---------- Toasts ----------
@@ -179,12 +180,15 @@ export function Field({ label, children, span2 }: { label: string; children: Rea
   )
 }
 
-export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
-  return (
-    <div className="card stat">
-      <div className="label">{label}</div>
+/** A stat tile. With `to` it becomes a link that opens the report behind the number. */
+export function Stat({ label, value, sub, to }: { label: string; value: ReactNode; sub?: ReactNode; to?: string }) {
+  const body = (
+    <>
+      <div className="label">{label}{to && <span className="stat-go" aria-hidden>↗</span>}</div>
       <div className="value">{value}</div>
       {sub !== undefined && <div className="sub">{sub}</div>}
-    </div>
+    </>
   )
+  if (to) return <Link className="card stat stat-link" to={to} title="Open the report behind this number">{body}</Link>
+  return <div className="card stat">{body}</div>
 }

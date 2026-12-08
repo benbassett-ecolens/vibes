@@ -17,6 +17,7 @@ import { OutcomesPage } from './pages/Outcomes'
 import { CompanyDetail } from './pages/CompanyDetail'
 import { ActivitiesPage } from './pages/Activities'
 import { ReportsPage } from './pages/Reports'
+import { ReportBuilderPage } from './pages/ReportBuilder'
 import { SettingsPage } from './pages/Settings'
 
 const NAV = [
@@ -124,6 +125,7 @@ function Shell() {
             <Route path="/isvs/:id" element={<CompanyDetail />} />
             <Route path="/activities" element={<ActivitiesPage />} />
             <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/reports/build" element={<ReportBuilderPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

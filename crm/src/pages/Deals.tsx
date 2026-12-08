@@ -302,19 +302,22 @@ export function DealsPage() {
   const dealType = params.get('type') ?? ''
   const stageId = params.get('stage') ?? ''
   const age = params.get('age') ?? ''
+  const dateField = params.get('date_field') ?? 'created'
+  const dateFrom = params.get('date_from') ?? ''
+  const dateTo = params.get('date_to') ?? ''
   const order = (DEAL_ORDERS.includes(params.get('order') as DealOrder) ? params.get('order') : 'manual') as DealOrder
   const productId = params.get('product') ?? ''
   const ecosystem = params.get('ecosystem') ?? ''
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const ecosystems = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/companies/ecosystems'), [])
-  const activeFilters = [owner, flag, dealType, stageId, age, productId, ecosystem].filter(Boolean).length
+  const activeFilters = [owner, flag, dealType, stageId, age, productId, ecosystem, dateFrom || dateTo].filter(Boolean).length
   const setParam = (k: string, v: string) => {
     const next = new URLSearchParams(params)
     if (v) next.set(k, v)
     else next.delete(k)
     setParams(next, { replace: true })
   }
-  const filters = useMemo(() => ({ q: dq, owner_id: owner, flag, deal_type: dealType, stage_id: stageId, age, product_id: productId, ecosystem, ...(view === 'list' && status ? { status } : {}) }), [dq, owner, status, view, flag, dealType, stageId, age, productId, ecosystem])
+  const filters = useMemo(() => ({ q: dq, owner_id: owner, flag, deal_type: dealType, stage_id: stageId, age, product_id: productId, ecosystem, ...(dateFrom || dateTo ? { date_field: dateField, date_from: dateFrom, date_to: dateTo } : {}), ...(view === 'list' && status ? { status } : {}) }), [dq, owner, status, view, flag, dealType, stageId, age, productId, ecosystem, dateField, dateFrom, dateTo])
   const currentPipeline = pipelines.find((p) => p.id === pipelineId)
 
   if (!loaded) return <div className="content muted">Loading…</div>
@@ -369,6 +372,14 @@ export function DealsPage() {
             <option value="">Any ecosystem</option>
             {(ecosystems.data?.items ?? []).map((e) => <option key={e.value} value={e.value}>{e.value} ({e.n})</option>)}
           </select>
+          <span className="row" style={{ gap: 4 }} title="Only deals whose chosen date falls in this range">
+            <select className="select" value={dateField} onChange={(e) => setParam('date_field', e.target.value === 'created' ? '' : e.target.value)}>
+              <option value="created">Created</option><option value="expected">Expected close</option><option value="closed">Closed</option><option value="stage">Entered stage</option><option value="last_activity">Last activity</option><option value="updated">Updated</option>
+            </select>
+            <input className="input" type="date" value={dateFrom} onChange={(e) => setParam('date_from', e.target.value)} style={{ width: 'auto' }} />
+            <span className="muted small">to</span>
+            <input className="input" type="date" value={dateTo} onChange={(e) => setParam('date_to', e.target.value)} style={{ width: 'auto' }} />
+          </span>
           {activeFilters > 0 && <button className="btn sm ghost" onClick={() => setParams(new URLSearchParams(pipelineId ? { pipeline: pipelineId } : {}), { replace: true })}>Clear filters ({activeFilters})</button>}
           {view === 'list' && (
             <select className="select" value={status} onChange={(e) => setParam('status', e.target.value)}>

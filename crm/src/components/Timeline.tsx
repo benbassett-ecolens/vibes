@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fmtDateTime, relative } from '../format'
 import type { Activity, AuditEntry, StageHistoryEntry, TimelineItem } from '../../shared/types'
+import { ActivityEditModal } from './ActivityEditModal'
 import { api } from '../api'
 import { useToast } from './ui'
 
@@ -41,6 +43,7 @@ export function AuditChanges({ changes }: { changes: AuditEntry['changes'] }) {
 
 function ActivityRow({ a, onChanged, showDeal }: { a: Activity; onChanged?: () => void; showDeal?: boolean }) {
   const toast = useToast()
+  const [editing, setEditing] = useState(false)
   const isOpen = (a.type === 'task' || a.type === 'meeting' || a.due_at) && !a.completed_at
   const overdue = isOpen && a.due_at && new Date(a.due_at).getTime() < Date.now()
   const toggle = async () => {
@@ -116,9 +119,11 @@ function ActivityRow({ a, onChanged, showDeal }: { a: Activity; onChanged?: () =
           {a.external_url && a.type !== 'text' && <a href={a.external_url} target="_blank" rel="noreferrer">Open in {a.source === 'gmail' ? 'Gmail' : 'Calendar'} ↗</a>}
           {a.source === 'gcal' && a.meta?.conference_url && <a href={a.meta.conference_url} target="_blank" rel="noreferrer">Join call ↗</a>}
           {a.source === 'gmail' && (a.meta?.cc?.length ?? 0) > 0 && <span>cc {(a.meta?.cc ?? []).map((c) => c.email).join(', ')}</span>}
+          {onChanged && <button className="btn ghost sm" style={{ color: 'var(--text-3)' }} onClick={() => setEditing(true)}>edit</button>}
           {onChanged && (a.source === 'manual' || a.source === 'slack' || a.type === 'text') && <button className="btn ghost sm" style={{ color: 'var(--text-3)' }} onClick={remove}>delete</button>}
         </div>
       </div>
+      {editing && <ActivityEditModal activity={a} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged?.() }} />}
     </div>
   )
 }
