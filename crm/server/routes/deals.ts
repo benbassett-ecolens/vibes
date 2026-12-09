@@ -400,7 +400,7 @@ dealsRouter.post(
       if (stage.kind === 'won' && !body.contract_months) throw new HttpError(400, 'Contract length is required to create a deal as won', { code: 'contract_months_required' })
       const d = (await one<Deal>(
         `INSERT INTO deals (title, pipeline_id, stage_id, amount, currency, company_id, contact_id, owner_id, expected_close_date, lost_reason, lead_source, deal_type, contract_months, contract_start_date, description, closed_at, created_by, position, business_unit)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, (SELECT COALESCE(MAX(position), 0) + 1 FROM deals WHERE stage_id = $3))
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, (SELECT COALESCE(MAX(position), 0) + 1 FROM deals WHERE stage_id = $3), $18)
          RETURNING *`,
         [body.title, pipelineId, stage.id, body.amount ?? 0, body.currency ?? 'USD', body.company_id, body.contact_id, body.owner_id ?? req.user.id, body.expected_close_date, body.lost_reason ?? null, body.lead_source, body.deal_type, body.contract_months ?? null, body.contract_start_date ?? (stage.kind === 'won' ? new Date().toISOString().slice(0, 10) : null), body.description ?? null, closedAt, req.user.id, body.business_unit ?? null],
         client,
