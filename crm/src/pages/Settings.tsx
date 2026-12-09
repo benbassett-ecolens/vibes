@@ -8,7 +8,7 @@ import type { Pipeline, Product, Stage, User } from '../../shared/types'
 import { BriefingCard, GoogleCard, LogInbox, SlackCard } from '../components/Integrations'
 import { ImportCard } from '../components/ImportCard'
 import { LinkCard } from '../components/LinkCard'
-import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, PRICING_LABEL } from '../../shared/pricing'
+import { PRICING_LABEL } from '../../shared/pricing'
 import { useQuery } from '../hooks'
 
 const FORECAST = ['pipeline', 'best_case', 'commit', 'closed', 'omitted'] as const
@@ -138,8 +138,59 @@ function PipelineCard({ p, isAdmin }: { p: Pipeline; isAdmin: boolean }) {
   )
 }
 
+/** Admin-managed list of business units: rename in place, add, remove (removal clears the unit from products and deals). */
+function BusinessUnitsCard({ isAdmin }: { isAdmin: boolean }) {
+  const toast = useToast()
+  const { businessUnits, refresh } = useRefData()
+  const [newName, setNewName] = useState('')
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
+  const run = async (fn: () => Promise<unknown>, msg = 'Saved') => {
+    try {
+      await fn()
+      toast(msg)
+      await refresh()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  const rename = async () => {
+    if (!editing) return
+    const name = editing.name.trim()
+    const cur = businessUnits.find((b) => b.id === editing.id)
+    setEditing(null)
+    if (!name || !cur || name === cur.name) return
+    await run(() => api.patch(`/api/business-units/${editing.id}`, { name }), 'Renamed')
+  }
+  return (
+    <div className="card">
+      <div className="card-h"><h2>Business units</h2><span className="muted small right">products map to a unit; deals follow their first mapped product</span></div>
+      <div className="card-b">
+        {businessUnits.map((b) => (
+          <div key={b.id} className="row" style={{ padding: '4px 0' }}>
+            {editing?.id === b.id ? (
+              <input className="input sm grow" autoFocus value={editing.name} onChange={(e) => setEditing({ id: b.id, name: e.target.value })} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') setEditing(null) }} />
+            ) : (
+              <span className="grow">{b.name} <span className="muted small">· {b.products_count ?? 0} product{b.products_count === 1 ? '' : 's'} · {b.deals_count ?? 0} deal{b.deals_count === 1 ? '' : 's'}</span></span>
+            )}
+            {isAdmin && editing?.id !== b.id && <button className="btn sm ghost" onClick={() => setEditing({ id: b.id, name: b.name })}>Rename</button>}
+            {isAdmin && <ConfirmButton className="btn sm ghost" label="✕" confirmLabel={(b.products_count ?? 0) + (b.deals_count ?? 0) > 0 ? `Remove and clear from ${b.products_count} products / ${b.deals_count} deals?` : 'Remove?'} onConfirm={() => run(() => api.delete(`/api/business-units/${b.id}`), 'Removed')} />}
+          </div>
+        ))}
+        {!businessUnits.length && <div className="muted small">No business units yet.</div>}
+        {isAdmin && (
+          <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); if (newName.trim()) run(() => api.post('/api/business-units', { name: newName.trim() }), 'Added').then(() => setNewName('')) }}>
+            <input className="input sm" placeholder="Add a business unit" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <button className="btn sm">Add</button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function ProductsCard({ isAdmin }: { isAdmin: boolean }) {
   const toast = useToast()
+  const { businessUnits, unitName } = useRefData()
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const [form, setForm] = useState({ name: '', pricing_type: 'one_time' as Product['pricing_type'], unit_price: '', business_unit: '' })
   const run = async (fn: () => Promise<unknown>, msg = 'Saved') => {
@@ -163,9 +214,9 @@ function ProductsCard({ isAdmin }: { isAdmin: boolean }) {
               <td>{isAdmin ? (
                 <select className="select sm" value={p.business_unit ?? ''} onChange={(e) => run(() => api.patch(`/api/products/${p.id}`, { business_unit: e.target.value || null }), 'Business unit saved')}>
                   <option value="">— not mapped —</option>
-                  {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
+                  {businessUnits.map((u) => <option key={u.key} value={u.key}>{u.name}</option>)}
                 </select>
-              ) : p.business_unit ? BUSINESS_UNIT_LABEL[p.business_unit] : <span className="muted">—</span>}</td>
+              ) : p.business_unit ? unitName(p.business_unit) : <span className="muted">—</span>}</td>
               <td>{isAdmin ? (
                 <select className="select sm" value={p.pricing_type} onChange={(e) => run(() => api.patch(`/api/products/${p.id}`, { pricing_type: e.target.value }))}>
                   {(Object.keys(PRICING_LABEL) as Product['pricing_type'][]).map((k) => <option key={k} value={k}>{PRICING_LABEL[k]}</option>)}
@@ -186,7 +237,7 @@ function ProductsCard({ isAdmin }: { isAdmin: boolean }) {
           </select>
           <select className="select sm" value={form.business_unit} onChange={(e) => setForm({ ...form, business_unit: e.target.value })} style={{ width: 'auto' }} title="Business unit">
             <option value="">Business unit…</option>
-            {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
+            {businessUnits.map((u) => <option key={u.key} value={u.key}>{u.name}</option>)}
           </select>
           <input className="input sm" type="number" step="0.01" min={0} placeholder="Default price" value={form.unit_price} onChange={(e) => setForm({ ...form, unit_price: e.target.value })} style={{ width: 120 }} />
           <button className="btn sm primary">Add product</button>
@@ -285,6 +336,7 @@ export function SettingsPage() {
         {isAdmin && <LinkCard />}
 
         <div className="grid c2">
+          <BusinessUnitsCard isAdmin={isAdmin} />
           <div className="card">
             <div className="card-h"><h2>Lost reasons</h2></div>
             <div className="card-b">

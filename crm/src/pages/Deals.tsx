@@ -10,7 +10,7 @@ import { OwnerSelect } from '../components/Pickers'
 import { Avatar, Modal, Pager, SortableTable, useSort, useToast, type Column } from '../components/ui'
 import type { ActivityType, Deal, DealFlag, Paged, Product, Stage } from '../../shared/types'
 import { ACTIVITY_ICON } from '../components/Timeline'
-import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
+import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { Field } from '../components/ui'
 import { ApiError } from '../api'
 
@@ -257,6 +257,11 @@ export function dealFlags(d: Deal): Array<{ key: DealFlag; label: string; kind: 
   return out
 }
 
+function BusinessUnitName({ value }: { value: string | null }) {
+  const { unitName } = useRefData()
+  return <span className="muted small">{value ? unitName(value) : '—'}</span>
+}
+
 const FLAG_LABEL: Record<DealFlag, string> = { close_overdue: 'Close date overdue', activity_overdue: 'Overdue activity', no_next_step: 'No next step', rotting: 'Rotting' }
 
 // ---------- List ----------
@@ -280,7 +285,7 @@ function DealList({ pipelineId, filters, order }: { pipelineId: string; filters:
     { key: 'weighted', label: 'Weighted', sortable: true, num: true, render: (d) => <span className="muted">{money(d.weighted_amount, d.currency)}</span> },
     { key: 'owner', label: 'Owner', sortable: true, render: (d) => <span className="row"><Avatar name={d.owner_name} /> {d.owner_name ?? '—'}</span> },
     { key: 'type', label: 'Type', render: (d) => <span className="muted small">{DEAL_TYPE_LABEL[d.deal_type]}</span> },
-    { key: 'bu', label: 'Business unit', render: (d) => <span className="muted small">{d.business_unit ? BUSINESS_UNIT_LABEL[d.business_unit] : '—'}</span> },
+    { key: 'bu', label: 'Business unit', render: (d) => <BusinessUnitName value={d.business_unit} /> },
     { key: 'ecosystem', label: 'Ecosystem', render: (d) => <span className="muted small">{(d.company_ecosystems ?? []).join(', ') || '—'}</span> },
     { key: 'expected_close_date', label: 'Expected close', sortable: true, render: (d) => <span className={d.stage_kind === 'open' && d.expected_close_date && new Date(`${d.expected_close_date}T23:59:59`) < new Date() ? 'error' : ''}>{fmtDate(d.expected_close_date)}</span> },
     { key: 'flags', label: 'Flags', render: (d) => <span className="row wrap" style={{ gap: 4 }}>{dealFlags(d).map((f) => <span key={f.key} className={`flag ${f.kind}`}>{f.label}</span>)}</span> },
@@ -300,7 +305,7 @@ function DealList({ pipelineId, filters, order }: { pipelineId: string; filters:
 // ---------- Page ----------
 
 export function DealsPage() {
-  const { pipelines, loaded } = useRefData()
+  const { pipelines, loaded, businessUnits } = useRefData()
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const [view, setView] = useLocalStorage<'board' | 'list'>('crm.deals.view', 'board')
@@ -366,7 +371,7 @@ export function DealsPage() {
           </select>
           <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit (primary, or any product line in it)">
             <option value="">Any business unit</option>
-            {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
+            {businessUnits.map((u) => <option key={u.key} value={u.key}>{u.name}</option>)}
           </select>
           <select className="select" value={order} onChange={(e) => setParam('order', e.target.value === 'manual' ? '' : e.target.value)} title="Sort deals">
             {DEAL_ORDERS.map((o) => <option key={o} value={o}>{DEAL_ORDER_LABEL[o]}</option>)}

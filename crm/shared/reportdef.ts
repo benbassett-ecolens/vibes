@@ -38,7 +38,7 @@ export interface ReportFieldMeta {
   label: string
   type: FieldType
   options?: string[] // enum values
-  lookup?: 'users' | 'stages' | 'pipelines' | 'products' // the client offers names from reference data
+  lookup?: 'users' | 'stages' | 'pipelines' | 'products' | 'business_units' // the client offers names from reference data
   groupable: boolean
   summable: boolean
 }

@@ -58,7 +58,9 @@ describe.skipIf(!HAS_DB)('POST /api/deals (db)', async () => {
     expect(r.body.next_activity_type).toBeTruthy()
   })
 
-  it('stores an explicit business unit', async () => {
+  it('stores an explicit business unit and rejects an unknown one', async () => {
+    const bad = await create({ business_unit: 'nope' })
+    expect(bad.status).toBe(400)
     const r = await create({ business_unit: 'econet' })
     expect(r.status, JSON.stringify(r.body)).toBe(201)
     expect(r.body.business_unit).toBe('econet')

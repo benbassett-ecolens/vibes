@@ -10,6 +10,7 @@ import { errorMiddleware } from './http.js'
 import { authRouter } from './routes/auth.js'
 import { usersRouter } from './routes/users.js'
 import { lostReasonsRouter, pipelinesRouter } from './routes/pipelines.js'
+import { businessUnitsRouter } from './routes/businessUnits.js'
 import { companiesRouter } from './routes/companies.js'
 import { contactsRouter } from './routes/contacts.js'
 import { dealsRouter } from './routes/deals.js'
@@ -75,6 +76,7 @@ export function createApp(): express.Express {
   app.use('/api/users', usersRouter)
   app.use('/api/pipelines', pipelinesRouter)
   app.use('/api/lost-reasons', lostReasonsRouter)
+  app.use('/api/business-units', businessUnitsRouter)
   app.use('/api/companies', companiesRouter)
   app.use('/api/vars', varsRouter)
   app.use('/api/textlog', textlogRouter)

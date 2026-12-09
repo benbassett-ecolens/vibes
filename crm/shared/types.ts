@@ -1,4 +1,3 @@
-import type { BusinessUnit } from './pricing.js'
 // Types shared by the server (API responses) and the client.
 
 export type Role = 'admin' | 'member'
@@ -119,7 +118,7 @@ export interface Deal {
   lead_source: string | null
   amount_from_products: boolean
   deal_type: DealType
-  business_unit: BusinessUnit | null
+  business_unit: string | null // business_units.key
   business_units?: string[] | null // every unit across the product lines
   contract_months: number | null
   contract_start_date: string | null
@@ -336,7 +335,7 @@ export interface Product {
   unit_price: number
   description: string | null
   is_active: boolean
-  business_unit: BusinessUnit | null
+  business_unit: string | null // business_units.key
   position: number
   created_at: string
   updated_at: string
@@ -366,6 +365,16 @@ export interface SlackStatus {
   me_linked: boolean
   my_slack_user_id: string | null
   error?: string | null
+}
+
+/** An admin-managed business unit (Settings → Business units). Products and deals reference `key`. */
+export interface BusinessUnit {
+  id: string
+  key: string
+  name: string
+  position: number
+  products_count?: number
+  deals_count?: number
 }
 
 export interface LostReason {

@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { BUSINESS_UNITS, type BusinessUnit } from '../../shared/pricing.js'
+import { businessUnitExists } from './businessUnits.js'
 import { z } from 'zod'
 import type pg from 'pg'
 import { audit, diff } from '../audit.js'
@@ -26,7 +26,7 @@ const dealSchema = z.object({
   lost_reason: z.string().trim().max(200).nullable().optional(),
   lead_source: z.string().trim().max(120).nullable().optional(),
   deal_type: z.enum(['new_business', 'renewal', 'upsell']).optional(),
-  business_unit: z.enum(['erp_services', 'isv_services', 'ai_services', 'econet']).nullable().optional(),
+  business_unit: z.string().trim().min(1).max(60).nullable().optional(),
   contract_months: z.number().int().min(1).max(240).nullable().optional(),
   contract_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   description: z.string().max(20000).nullable().optional(),
@@ -146,7 +146,7 @@ function buildFilters(q: Record<string, unknown>): { where: string[]; params: un
     if (f) where.push(f)
   }
   if (typeof q.deal_type === 'string' && ['new_business', 'renewal', 'upsell'].includes(q.deal_type)) add('d.deal_type = ?', q.deal_type)
-  if (typeof q.business_unit === 'string' && BUSINESS_UNITS.includes(q.business_unit as BusinessUnit)) {
+  if (typeof q.business_unit === 'string' && q.business_unit) {
     // Primary unit, or any product line in that unit.
     params.push(q.business_unit)
     where.push(`(d.business_unit = $${params.length} OR EXISTS (SELECT 1 FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit = $${params.length}))`)
@@ -373,6 +373,7 @@ dealsRouter.post(
   '/',
   wrap(async (req, res) => {
     const body = parse(createDealSchema, req.body)
+    if (body.business_unit && !(await businessUnitExists(body.business_unit))) throw badRequest('Unknown business unit')
     const contact = await one<{ id: string; email: string | null; company_id: string | null }>('SELECT id, email, company_id FROM contacts WHERE id = $1 AND archived_at IS NULL', [body.contact_id])
     if (!contact) throw badRequest('Main contact not found')
     if (!contact.email) throw badRequest('Main contact must have an email address', [{ path: 'contact_id', message: 'Main contact must have an email address' }])
@@ -427,6 +428,7 @@ dealsRouter.patch(
   '/:id',
   wrap(async (req, res) => {
     const body = parse(dealSchema.partial(), req.body)
+    if (body.business_unit && !(await businessUnitExists(body.business_unit))) throw badRequest('Unknown business unit')
     const before = await loadDeal(req.params.id as string)
     if (!before) throw notFound('Deal')
     if (body.company_id === null) throw badRequest('Company is required')

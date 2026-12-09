@@ -7,7 +7,7 @@ import { useRefData } from '../refdata'
 import { OwnerSelect } from '../components/Pickers'
 import { Stat } from '../components/ui'
 import type { Product, ReportBasis, ReportSummary } from '../../shared/types'
-import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
+import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { encodeDef, type ReportDefinition, type ReportFilter, type SavedReport } from '../../shared/reportdef'
 
 function isoDaysAgo(n: number): string {
@@ -49,7 +49,7 @@ const BASIS_FIELD: Record<ReportBasis, string> = { closed: 'closed_at', created:
 const OBJECT_LABEL: Record<string, string> = { deals: 'Deals', contacts: 'Contacts', companies: 'Companies', activities: 'Tasks & activity', outcomes: 'Outcomes' }
 
 export function ReportsPage() {
-  const { pipelines, users } = useRefData()
+  const { pipelines, users, businessUnits, unitName } = useRefData()
   const [params, setParams] = useSearchParams()
   const get = (k: string, d = '') => params.get(k) ?? d
   const setParam = (k: string, v: string | null) => {
@@ -95,14 +95,14 @@ export function ReportsPage() {
     if (pipelineName) f.push({ field: 'pipeline', op: 'eq', value: pipelineName })
     if (ownerName) f.push({ field: 'owner', op: 'eq', value: ownerName })
     if (dealType) f.push({ field: 'deal_type', op: 'eq', value: dealType })
-    if (businessUnit) f.push({ field: 'business_unit', op: 'eq', value: businessUnit })
+    if (businessUnit) f.push({ field: 'business_unit', op: 'eq', value: unitName(businessUnit) })
     if (leadSource) f.push({ field: 'lead_source', op: 'eq', value: leadSource })
     if (productName) f.push({ field: 'products', op: 'contains', value: productName })
     if (ecosystem) f.push({ field: 'ecosystems', op: 'contains', value: ecosystem })
     if (partnerType) f.push({ field: 'partner_type', op: 'eq', value: partnerType })
     if (stageName) f.push({ field: 'stage', op: 'eq', value: stageName })
     return f
-  }, [pipelineName, ownerName, dealType, businessUnit, leadSource, productName, ecosystem, partnerType, stageName])
+  }, [pipelineName, ownerName, dealType, businessUnit, unitName, leadSource, productName, ecosystem, partnerType, stageName])
   const inRange: ReportFilter = { field: BASIS_FIELD[basis], op: 'between', value: [from, to] }
   const today = isoDaysAgo(0)
   const in90 = isoDaysAgo(-90)
@@ -156,7 +156,7 @@ export function ReportsPage() {
           </select>
           <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit">
             <option value="">All business units</option>
-            {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
+            {businessUnits.map((u) => <option key={u.key} value={u.key}>{u.name}</option>)}
           </select>
           <select className="select" value={leadSource} onChange={(e) => setParam('source', e.target.value)} title="Lead source">
             <option value="">Any lead source</option>
@@ -188,7 +188,7 @@ export function ReportsPage() {
               {basis === 'expected'
                 ? <>Figures cover deals <strong>expected to close</strong> between {from} and {to}, open and closed: this is the forecast view.</>
                 : <>Open-pipeline figures are as of now. Won, win rate and cycle time cover deals <strong>{basis === 'created' ? 'created' : 'closed'}</strong> between {from} and {to}.</>}
-              {extraFilters > 0 && <> Filtered by {[dealType && DEAL_TYPE_LABEL[dealType as keyof typeof DEAL_TYPE_LABEL], businessUnit && BUSINESS_UNIT_LABEL[businessUnit as keyof typeof BUSINESS_UNIT_LABEL], leadSource, productName, ecosystem, partnerType, stageName].filter(Boolean).join(' · ')}.</>}
+              {extraFilters > 0 && <> Filtered by {[dealType && DEAL_TYPE_LABEL[dealType as keyof typeof DEAL_TYPE_LABEL], businessUnit && unitName(businessUnit), leadSource, productName, ecosystem, partnerType, stageName].filter(Boolean).join(' · ')}.</>}
               {' '}Click a tile to open the deals behind it as a report you can refine and save.
             </p>
             <div className="grid c4" style={{ marginBottom: 16 }}>

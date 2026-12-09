@@ -50,7 +50,7 @@ export function readFilters(q: Record<string, unknown>, today = new Date()): Fil
     ecosystem: str(q.ecosystem),
     partnerType: str(q.partner_type),
     stageId: uuid(q.stage_id),
-    businessUnit: ['erp_services', 'isv_services', 'ai_services', 'econet'].includes(String(q.business_unit)) ? String(q.business_unit) : null,
+    businessUnit: str(q.business_unit, 60),
   }
 }
 

@@ -42,7 +42,7 @@ export function ReportBuilderPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const toast = useToast()
-  const { users, pipelines } = useRefData()
+  const { users, pipelines, businessUnits } = useRefData()
   const meta = useQuery(() => api.get<{ objects: ReportObjectMeta[] }>('/api/reports/meta'), [])
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const savedId = params.get('id')
@@ -148,6 +148,7 @@ export function ReportBuilderPage() {
       case 'pipelines': return pipelines.map((p) => p.name)
       case 'stages': return Array.from(new Set(pipelines.flatMap((p) => p.stages.map((s) => s.name))))
       case 'products': return (products.data?.items ?? []).map((p) => p.name)
+      case 'business_units': return businessUnits.map((b) => b.name)
       default: return []
     }
   }

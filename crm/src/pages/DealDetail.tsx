@@ -9,7 +9,7 @@ import { DealForm } from '../components/Forms'
 import { Timeline } from '../components/Timeline'
 import { NextSteps } from '../components/NextSteps'
 import { DealProducts } from '../components/DealProducts'
-import { BUSINESS_UNIT_LABEL, DEAL_TYPE_LABEL } from '../../shared/pricing'
+import { DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { ApiError } from '../api'
 import { Avatar, ConfirmButton, Field, Modal, useToast } from '../components/ui'
 import type { Deal, StageHistoryEntry, TimelineItem } from '../../shared/types'
@@ -18,7 +18,7 @@ export function DealDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
-  const { pipelines, lostReasons } = useRefData()
+  const { pipelines, lostReasons, unitName } = useRefData()
   const deal = useQuery(() => api.get<Deal>(`/api/deals/${id}`), [id])
   const timeline = useQuery(() => api.get<{ items: TimelineItem[]; stage_history: StageHistoryEntry[] }>(`/api/deals/${id}/timeline`), [id])
   const [editing, setEditing] = useState(false)
@@ -158,7 +158,7 @@ export function DealDetail() {
                   <dt>First-year value</dt><dd><strong>{money(d.amount, d.currency)}</strong> <span className="muted small">· {money(d.weighted_amount, d.currency)} weighted at {d.probability}%{d.amount_from_products ? ' · from products' : ''}</span></dd>
                   <dt>Contract value</dt><dd>{d.amount_from_products && d.contract_value ? <>{money(d.contract_value, d.currency)} <span className="muted small">over {d.contract_months ?? 12} months</span></> : <span className="muted">add products{d.contract_months ? '' : ' and a contract length'}</span>}</dd>
                   <dt>Deal type</dt><dd>{DEAL_TYPE_LABEL[d.deal_type]}{d.renewal_of_deal_id && <span className="muted small"> · renewal of <Link to={`/deals/${d.renewal_of_deal_id}`}>{d.renewal_of_title}</Link></span>}</dd>
-                  <dt>Business unit</dt><dd>{d.business_unit ? BUSINESS_UNIT_LABEL[d.business_unit] : <span className="muted">not set (add a mapped product or edit the deal)</span>}{d.business_units && d.business_units.length > 1 && <span className="muted small"> · lines span {d.business_units.map((u) => BUSINESS_UNIT_LABEL[u as keyof typeof BUSINESS_UNIT_LABEL] ?? u).join(', ')}</span>}</dd>
+                  <dt>Business unit</dt><dd>{d.business_unit ? unitName(d.business_unit) : <span className="muted">not set (add a mapped product or edit the deal)</span>}{d.business_units && d.business_units.length > 1 && <span className="muted small"> · lines span {d.business_units.map((u) => unitName(u)).join(', ')}</span>}</dd>
                   <dt>Contract</dt><dd>{d.contract_months ? <>{d.contract_months} months{d.contract_start_date && <span className="muted small"> · {fmtDate(d.contract_start_date)} → {fmtDate(d.contract_end_date)}</span>}</> : <span className="muted">length not set (required to close won)</span>}</dd>
                   {d.renewal_deal_id && <><dt>Renewal</dt><dd><Link to={`/deals/${d.renewal_deal_id}`}>Renewal deal →</Link> <span className="muted small">created {fmtDate(d.renewal_created_at)}</span></dd></>}
                   {!d.renewal_deal_id && d.renewal_due_date && d.stage_kind === 'won' && <><dt>Renewal</dt><dd><span className="muted small">will be created {fmtDate(d.renewal_due_date)} (45 days into the contract), expected close {fmtDate(d.contract_end_date)}</span></dd></>}

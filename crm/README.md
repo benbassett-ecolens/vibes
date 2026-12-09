@@ -276,13 +276,14 @@ the Settings page is the source of truth.
 
 ## Business units
 
-Ecolens has four business units: **ERP Services, ISV Services, AI Services, EcoNet**. Every
-product maps to one (Settings → Products, the Business unit column; admins only). A deal carries
-a **primary business unit** that fills itself from the deal's first product line that has a unit,
+Business units are an admin-managed list in **Settings → Business units**: rename in place,
+add, remove. The defaults are **VAR Services, ISV Services, AI Services, EcoNet**. Every product
+maps to one (Settings → Products, the Business unit column; admins only). A deal carries a
+**primary business unit** that fills itself from the deal's first product line that has a unit,
 and stays as set when someone picks it by hand on the deal form (leave the field on "From
 products (auto)" to keep it automatic). Mapping a product later fills every deal that carries it
-and has no unit yet. Migration 025 seeds the mapping from product names (Core ERP → ERP
-Services, AI → AI Services, EcoNet → EcoNet) and backfills existing deals.
+and has no unit yet. Renaming a unit renames it everywhere at once; removing one clears it from
+the products and deals that carried it (the card shows those counts before you confirm).
 
 Where it shows up: the Deals toolbar filter (primary unit, or any product line in that unit),
 a Business unit column in the deal list, the deal page, the Reports toolbar (tiles and their
@@ -541,6 +542,7 @@ PATCH/DELETE /api/google/connection   GET /api/google/unmatched   POST /api/goog
 GET /api/slack/status  POST /api/slack/{link|test|resend}   POST /api/slack/webhooks/{interactions|commands}  (Slack-signed)
 POST /api/internal/sync                                          (Bearer SYNC_SECRET; sync all + maintenance)
 GET  /api/reports/summary?pipeline_id&owner_id&from&to
+GET  /api/business-units   POST /api/business-units   PATCH/DELETE /api/business-units/:id   (admin for writes)
 GET  /api/briefing/status   POST /api/briefing/publish (admin)   POST /api/internal/briefing (Bearer SYNC_SECRET; daily sheet push)
 GET  /api/reports/meta   POST /api/reports/query   GET/POST /api/reports/saved   GET/PUT/DELETE /api/reports/saved/:id
 GET  /api/export/{deals|contacts|companies|activities|stage_history|audit_log}.csv

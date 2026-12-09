@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { businessUnitExists } from './businessUnits.js'
 import { z } from 'zod'
 import type pg from 'pg'
 import { requireAdmin } from '../auth.js'
@@ -17,7 +18,7 @@ const productSchema = z.object({
   unit_price: z.number().min(0).optional(),
   description: z.string().max(2000).nullable().optional(),
   is_active: z.boolean().optional(),
-  business_unit: z.enum(['erp_services', 'isv_services', 'ai_services', 'econet']).nullable().optional(),
+  business_unit: z.string().trim().min(1).max(60).nullable().optional(),
   position: z.number().int().min(0).optional(),
 })
 
@@ -34,6 +35,7 @@ productsRouter.post(
   requireAdmin,
   wrap(async (req, res) => {
     const b = parse(productSchema, req.body)
+    if (b.business_unit && !(await businessUnitExists(b.business_unit))) throw badRequest('Unknown business unit')
     const p = (await one<Product>(
       `INSERT INTO products (name, sku, pricing_type, unit_price, description, is_active, position, business_unit)
        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, (SELECT COALESCE(MAX(position), -1) + 1 FROM products)), $8) RETURNING *`,
@@ -49,6 +51,7 @@ productsRouter.patch(
   requireAdmin,
   wrap(async (req, res) => {
     const b = parse(productSchema.partial(), req.body)
+    if (b.business_unit && !(await businessUnitExists(b.business_unit))) throw badRequest('Unknown business unit')
     const before = await one<Product>('SELECT * FROM products WHERE id = $1', [req.params.id])
     if (!before) throw notFound('Product')
     const n = { ...before, ...b }
