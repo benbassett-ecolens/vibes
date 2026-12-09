@@ -30,6 +30,10 @@ export const config = {
   tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY ?? env.SESSION_SECRET ?? '',
   // Shared secret for the scheduled /api/internal/sync endpoint (Cloud Scheduler).
   syncSecret: env.SYNC_SECRET ?? '',
+  // Google Sheet the daily briefing snapshot is written to (shared with the Cloud Run service account).
+  briefingSheetId: env.BRIEFING_SHEET_ID ?? '',
+  // Shown in Settings so an admin knows which account the sheet must be shared with.
+  briefingServiceAccount: env.BRIEFING_SERVICE_ACCOUNT ?? '',
   // Optional in-process sync timer (minutes). 0 = off; use Cloud Scheduler instead.
   syncIntervalMinutes: int('SYNC_INTERVAL_MINUTES', 0),
   // Google Calendar sync is on unless CALENDAR_SYNC=off. Meetings with outside attendees are logged

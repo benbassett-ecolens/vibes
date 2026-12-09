@@ -32,13 +32,16 @@ GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}"  # same OAuth client; enables G
 SLACK_BOT_TOKEN="${SLACK_BOT_TOKEN:-}"        # optional: Slack to-do sync (see README)
 SLACK_SIGNING_SECRET="${SLACK_SIGNING_SECRET:-}"
 SYNC_SCHEDULE="${SYNC_SCHEDULE:-*/10 * * * *}" # Cloud Scheduler cadence for sync + maintenance
+BRIEFING_SHEET_ID="${BRIEFING_SHEET_ID:-}"     # "Daily Briefing Data" spreadsheet id; the sheet must be shared with the run service account
+BRIEFING_SCHEDULE="${BRIEFING_SCHEDULE:-0 5 * * *}" # daily push of the briefing sheet
+BRIEFING_TZ="${BRIEFING_TZ:-America/New_York}"
 AUDIT_RETENTION_MONTHS="${AUDIT_RETENTION_MONTHS:-12}"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 
 echo "▶ Enabling APIs"
 # Only enable what is missing: `services enable` counts against a 120/min mutate quota even when nothing changes.
-NEEDED="run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com compute.googleapis.com cloudscheduler.googleapis.com gmail.googleapis.com calendar-json.googleapis.com"
+NEEDED="run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com compute.googleapis.com cloudscheduler.googleapis.com gmail.googleapis.com calendar-json.googleapis.com sheets.googleapis.com"
 ENABLED="$(gcloud services list --enabled --format='value(config.name)' 2>/dev/null || true)"
 MISSING=""
 for api in $NEEDED; do echo "$ENABLED" | grep -qx "$api" || MISSING="$MISSING $api"; done
@@ -115,7 +118,7 @@ echo "▶ Deploying Cloud Run service: $SERVICE"
 gcloud run deploy "$SERVICE" --image="$IMAGE" --region="$REGION" --platform=managed \
   --allow-unauthenticated \
   --add-cloudsql-instances="$CONNECTION_NAME" \
-  --set-env-vars="^|^NODE_ENV=production|CLOUD_SQL_CONNECTION_NAME=${CONNECTION_NAME}|DB_USER=${DB_USER}|DB_NAME=${DB_NAME}|ALLOWED_DOMAIN=${ALLOWED_DOMAIN}|ADMIN_EMAILS=${ADMIN_EMAILS}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|APP_BASE_URL=${APP_BASE_URL:-pending}|APP_ENV=${APP_ENV}|AUDIT_RETENTION_MONTHS=${AUDIT_RETENTION_MONTHS}" \
+  --set-env-vars="^|^NODE_ENV=production|CLOUD_SQL_CONNECTION_NAME=${CONNECTION_NAME}|DB_USER=${DB_USER}|DB_NAME=${DB_NAME}|ALLOWED_DOMAIN=${ALLOWED_DOMAIN}|ADMIN_EMAILS=${ADMIN_EMAILS}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|APP_BASE_URL=${APP_BASE_URL:-pending}|APP_ENV=${APP_ENV}|AUDIT_RETENTION_MONTHS=${AUDIT_RETENTION_MONTHS}|BRIEFING_SHEET_ID=${BRIEFING_SHEET_ID}|BRIEFING_SERVICE_ACCOUNT=${RUN_SA}" \
   --set-secrets="$SECRET_BINDINGS" \
   --min-instances=0 --max-instances=3 --memory=512Mi --cpu=1 --port=8080 --timeout=900
 
@@ -157,6 +160,14 @@ if gcloud scheduler jobs describe "$SCHED_JOB" --location="$REGION" >/dev/null 2
   gcloud scheduler jobs update http "$SCHED_JOB" --location="$REGION" --schedule="$SYNC_SCHEDULE" --uri="${SERVICE_URL}/api/internal/sync" --http-method=POST --update-headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" >/dev/null
 else
   gcloud scheduler jobs create http "$SCHED_JOB" --location="$REGION" --schedule="$SYNC_SCHEDULE" --uri="${SERVICE_URL}/api/internal/sync" --http-method=POST --headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" --attempt-deadline=600s >/dev/null
+fi
+if [ -n "$BRIEFING_SHEET_ID" ]; then
+  echo "▶ Cloud Scheduler: daily briefing sheet at '$BRIEFING_SCHEDULE' ($BRIEFING_TZ)"
+  if gcloud scheduler jobs describe crm-briefing --location="$REGION" >/dev/null 2>&1; then
+    gcloud scheduler jobs update http crm-briefing --location="$REGION" --schedule="$BRIEFING_SCHEDULE" --time-zone="$BRIEFING_TZ" --uri="${SERVICE_URL}/api/internal/briefing" --http-method=POST --update-headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" >/dev/null
+  else
+    gcloud scheduler jobs create http crm-briefing --location="$REGION" --schedule="$BRIEFING_SCHEDULE" --time-zone="$BRIEFING_TZ" --uri="${SERVICE_URL}/api/internal/briefing" --http-method=POST --headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" --attempt-deadline=300s >/dev/null
+  fi
 fi
 # Keep the legacy job name from the first production deploy in sync too.
 if [ "$SCHED_JOB" != "crm-sync" ] && gcloud scheduler jobs describe crm-sync --location="$REGION" >/dev/null 2>&1; then :; fi

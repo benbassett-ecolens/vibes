@@ -11,7 +11,8 @@ git reset --hard "origin/${BRANCH}" >/dev/null
 echo "Deploying $(git log -1 --oneline) to production"
 export PROJECT_ID=ecolens-crm REGION=us-central1 \
   GOOGLE_CLIENT_ID=1011912444533-o27okt6hp2qh5ig03960ovdppjvjfj0u.apps.googleusercontent.com \
-  ADMIN_EMAILS=ben@ecolens.io,david@ecolens.io,max@ecolens.io
+  ADMIN_EMAILS=ben@ecolens.io,david@ecolens.io,max@ecolens.io \
+  BRIEFING_SHEET_ID=1ZYrVMTePzTevFxb3Ugn9AfoRwjqdWtruVUmDgGWmQGs
 export DOMAIN="${DOMAIN:-}"
 export APP_BASE_URL="${BASE_URL:-https://ecolens-crm-1011912444533.us-central1.run.app}"
 exec ./deploy/setup-gcp.sh

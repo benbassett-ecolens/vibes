@@ -240,6 +240,32 @@ outcomes carry kind (SQL / won / lost), fees and billing month. The catalog is i
 `server/reports/engine.ts`; the client never sends SQL, only field keys and values that the
 server binds as parameters.
 
+## Daily briefing sheet
+
+The CRM pushes a snapshot into one Google Sheet, **Ecolens Shared › Ecolens CRM › "Daily
+Briefing Data"**, and overwrites it on every run. Anything that needs CRM data for a daily
+briefing (David's routine, a dashboard) reads that sheet through its own Google access, so no
+CRM key or login is handed out.
+
+Tabs: **Summary** (published-at, open deals and pipeline, weighted, won and lost in the last 30
+days, win rate, monthly recurring, recurring in pipeline, contracts ending within 90 days),
+**Open deals** (every open deal with value, recurring, contract value, expected close, next step
+due, days in stage, last activity, products, deal type, lead source, ecosystems and attention
+flags), **Needs attention** (open deals with no next step), **Next steps** (open tasks due within
+14 days or overdue), **Closed last 30 days** and **Contracts ending 90 days**. Every deal row ends
+with its CRM link. Header rows are frozen; values are raw (ISO dates, plain numbers).
+
+How it runs: Cloud Scheduler job `crm-briefing` calls `POST /api/internal/briefing` daily
+(`BRIEFING_SCHEDULE`, default 05:00 in `BRIEFING_TZ`, default America/New_York) with the same
+shared secret as the sync job. Admins can also press **Publish now** in Settings → Daily briefing
+sheet, which shows the last runs. Each run is recorded in `briefing_publishes`.
+
+Setup: the Cloud Run service account (`<project-number>-compute@developer.gserviceaccount.com`)
+writes the sheet with Application Default Credentials, so the spreadsheet must be shared with
+that account as an editor, the Sheets API must be enabled (the deploy script does this) and
+`BRIEFING_SHEET_ID` must be set (`deploy/prod.sh` sets it). To point at another sheet, share it
+the same way and change the id.
+
 ## Roles
 
 Two roles. **Admins** (Ben, David and Max, set by migration 017) manage products, pipelines and
@@ -500,6 +526,7 @@ PATCH/DELETE /api/google/connection   GET /api/google/unmatched   POST /api/goog
 GET /api/slack/status  POST /api/slack/{link|test|resend}   POST /api/slack/webhooks/{interactions|commands}  (Slack-signed)
 POST /api/internal/sync                                          (Bearer SYNC_SECRET; sync all + maintenance)
 GET  /api/reports/summary?pipeline_id&owner_id&from&to
+GET  /api/briefing/status   POST /api/briefing/publish (admin)   POST /api/internal/briefing (Bearer SYNC_SECRET; daily sheet push)
 GET  /api/reports/meta   POST /api/reports/query   GET/POST /api/reports/saved   GET/PUT/DELETE /api/reports/saved/:id
 GET  /api/export/{deals|contacts|companies|activities|stage_history|audit_log}.csv
 ```

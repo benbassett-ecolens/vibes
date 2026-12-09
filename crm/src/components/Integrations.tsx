@@ -349,3 +349,60 @@ export function SlackCard() {
     </div>
   )
 }
+
+// ---------- Daily briefing sheet ----------
+
+interface BriefingStatus {
+  configured: boolean
+  spreadsheet_url: string | null
+  service_account: string | null
+  runs: Array<{ id: number; trigger: string; started_at: string; finished_at: string | null; status: string; rows: number; error: string | null }>
+}
+
+/** The CRM pushes a snapshot into one Google Sheet daily; David's briefing reads the sheet, so no CRM key is needed anywhere. */
+export function BriefingCard({ isAdmin }: { isAdmin: boolean }) {
+  const toast = useToast()
+  const status = useQuery(() => api.get<BriefingStatus>('/api/briefing/status'), [])
+  const [busy, setBusy] = useState(false)
+  const s = status.data
+  const last = s?.runs[0]
+  const publish = async () => {
+    setBusy(true)
+    try {
+      const r = await api.post<{ rows: number; tabs: string[] }>('/api/briefing/publish')
+      toast(`Published ${r.rows} rows across ${r.tabs.length} tabs`)
+      await status.refresh()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+      await status.refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card">
+      <div className="card-h"><h2>Daily briefing sheet</h2><span className="muted small right">overwritten every morning; the briefing reads the sheet, not the CRM</span></div>
+      <div className="card-b">
+        {!s && <div className="muted">Loading…</div>}
+        {s && !s.configured && <div className="error-box">Not configured on the server. Set BRIEFING_SHEET_ID to the spreadsheet id and share that sheet with the Cloud Run service account (see README).</div>}
+        {s && s.configured && (
+          <>
+            <dl className="kv" style={{ marginBottom: 12 }}>
+              <dt>Spreadsheet</dt><dd><a href={s.spreadsheet_url ?? '#'} target="_blank" rel="noreferrer">Daily Briefing Data</a> <span className="muted small">(Ecolens Shared › Ecolens CRM)</span></dd>
+              {s.service_account && <dt>Writes as</dt>}{s.service_account && <dd className="small">{s.service_account}</dd>}
+              <dt>Last publish</dt>
+              <dd>
+                {!last && <span className="muted">never</span>}
+                {last && last.status === 'ok' && <><span className="badge good">ok</span> {relative(last.finished_at)} · {last.rows} rows · {last.trigger}</>}
+                {last && last.status === 'running' && <span className="badge warn">running since {relative(last.started_at)}</span>}
+                {last && last.status === 'error' && <><span className="badge danger">failed</span> {relative(last.finished_at)} <span className="error">{last.error}</span></>}
+              </dd>
+            </dl>
+            <p className="muted small" style={{ marginBottom: 10 }}>Tabs: Summary, Open deals (with flags), Needs attention, Next steps (due within 14 days or overdue), Closed last 30 days, Contracts ending 90 days. Deal rows end with a CRM link.</p>
+            {isAdmin && <button className="btn sm" disabled={busy} onClick={publish}>{busy ? 'Publishing…' : 'Publish now'}</button>}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
