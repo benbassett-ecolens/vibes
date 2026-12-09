@@ -7,7 +7,7 @@ import { useRefData } from '../refdata'
 import { OwnerSelect } from '../components/Pickers'
 import { Stat } from '../components/ui'
 import type { Product, ReportBasis, ReportSummary } from '../../shared/types'
-import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
+import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { encodeDef, type ReportDefinition, type ReportFilter, type SavedReport } from '../../shared/reportdef'
 
 function isoDaysAgo(n: number): string {
@@ -64,18 +64,19 @@ export function ReportsPage() {
   const to = get('to', isoDaysAgo(0))
   const basis = (['closed', 'created', 'expected'].includes(get('basis')) ? get('basis') : 'closed') as ReportBasis
   const dealType = get('type')
+  const businessUnit = get('bu')
   const leadSource = get('source')
   const productId = get('product')
   const ecosystem = get('ecosystem')
   const partnerType = get('partner')
   const stageId = get('stage')
-  const extraFilters = [dealType, leadSource, productId, ecosystem, partnerType, stageId].filter(Boolean).length
+  const extraFilters = [dealType, businessUnit, leadSource, productId, ecosystem, partnerType, stageId].filter(Boolean).length
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const ecosystems = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/companies/ecosystems'), [])
   const sources = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/deals/lead-sources'), [])
   const saved = useQuery(() => api.get<SavedReport[]>('/api/reports/saved'), [])
   const stages = useMemo(() => (pipelines.find((p) => p.id === pipelineId) ?? pipelines.find((p) => p.is_default) ?? pipelines[0])?.stages ?? [], [pipelines, pipelineId])
-  const url = `/api/reports/summary${qs({ pipeline_id: pipelineId, owner_id: owner, from, to, basis, deal_type: dealType, lead_source: leadSource, product_id: productId, ecosystem, partner_type: partnerType, stage_id: stageId })}`
+  const url = `/api/reports/summary${qs({ pipeline_id: pipelineId, owner_id: owner, from, to, basis, deal_type: dealType, business_unit: businessUnit, lead_source: leadSource, product_id: productId, ecosystem, partner_type: partnerType, stage_id: stageId })}`
   const { data: s, error, loading } = useQuery(() => api.get<ReportSummary>(url), [url])
   const preset = (days: number) => {
     const next = new URLSearchParams(params)
@@ -94,13 +95,14 @@ export function ReportsPage() {
     if (pipelineName) f.push({ field: 'pipeline', op: 'eq', value: pipelineName })
     if (ownerName) f.push({ field: 'owner', op: 'eq', value: ownerName })
     if (dealType) f.push({ field: 'deal_type', op: 'eq', value: dealType })
+    if (businessUnit) f.push({ field: 'business_unit', op: 'eq', value: businessUnit })
     if (leadSource) f.push({ field: 'lead_source', op: 'eq', value: leadSource })
     if (productName) f.push({ field: 'products', op: 'contains', value: productName })
     if (ecosystem) f.push({ field: 'ecosystems', op: 'contains', value: ecosystem })
     if (partnerType) f.push({ field: 'partner_type', op: 'eq', value: partnerType })
     if (stageName) f.push({ field: 'stage', op: 'eq', value: stageName })
     return f
-  }, [pipelineName, ownerName, dealType, leadSource, productName, ecosystem, partnerType, stageName])
+  }, [pipelineName, ownerName, dealType, businessUnit, leadSource, productName, ecosystem, partnerType, stageName])
   const inRange: ReportFilter = { field: BASIS_FIELD[basis], op: 'between', value: [from, to] }
   const today = isoDaysAgo(0)
   const in90 = isoDaysAgo(-90)
@@ -152,6 +154,10 @@ export function ReportsPage() {
             <option value="">All deal types</option>
             {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
           </select>
+          <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit">
+            <option value="">All business units</option>
+            {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
+          </select>
           <select className="select" value={leadSource} onChange={(e) => setParam('source', e.target.value)} title="Lead source">
             <option value="">Any lead source</option>
             {(sources.data?.items ?? []).map((x) => <option key={x.value} value={x.value}>{x.value} ({x.n})</option>)}
@@ -172,7 +178,7 @@ export function ReportsPage() {
             <option value="">Any stage</option>
             {stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
           </select>
-          {extraFilters > 0 && <button className="btn sm ghost" onClick={() => { const next = new URLSearchParams(params); for (const k of ['type', 'source', 'product', 'ecosystem', 'partner', 'stage']) next.delete(k); setParams(next, { replace: true }) }}>Clear filters ({extraFilters})</button>}
+          {extraFilters > 0 && <button className="btn sm ghost" onClick={() => { const next = new URLSearchParams(params); for (const k of ['type', 'bu', 'source', 'product', 'ecosystem', 'partner', 'stage']) next.delete(k); setParams(next, { replace: true }) }}>Clear filters ({extraFilters})</button>}
         </div>
         {error && <div className="error-box">{error}</div>}
         {!s && loading && <div className="muted">Loading…</div>}
@@ -182,7 +188,7 @@ export function ReportsPage() {
               {basis === 'expected'
                 ? <>Figures cover deals <strong>expected to close</strong> between {from} and {to}, open and closed: this is the forecast view.</>
                 : <>Open-pipeline figures are as of now. Won, win rate and cycle time cover deals <strong>{basis === 'created' ? 'created' : 'closed'}</strong> between {from} and {to}.</>}
-              {extraFilters > 0 && <> Filtered by {[dealType && DEAL_TYPE_LABEL[dealType as keyof typeof DEAL_TYPE_LABEL], leadSource, productName, ecosystem, partnerType, stageName].filter(Boolean).join(' · ')}.</>}
+              {extraFilters > 0 && <> Filtered by {[dealType && DEAL_TYPE_LABEL[dealType as keyof typeof DEAL_TYPE_LABEL], businessUnit && BUSINESS_UNIT_LABEL[businessUnit as keyof typeof BUSINESS_UNIT_LABEL], leadSource, productName, ecosystem, partnerType, stageName].filter(Boolean).join(' · ')}.</>}
               {' '}Click a tile to open the deals behind it as a report you can refine and save.
             </p>
             <div className="grid c4" style={{ marginBottom: 16 }}>

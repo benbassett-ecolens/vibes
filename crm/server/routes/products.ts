@@ -17,6 +17,7 @@ const productSchema = z.object({
   unit_price: z.number().min(0).optional(),
   description: z.string().max(2000).nullable().optional(),
   is_active: z.boolean().optional(),
+  business_unit: z.enum(['erp_services', 'isv_services', 'ai_services', 'econet']).nullable().optional(),
   position: z.number().int().min(0).optional(),
 })
 
@@ -34,9 +35,9 @@ productsRouter.post(
   wrap(async (req, res) => {
     const b = parse(productSchema, req.body)
     const p = (await one<Product>(
-      `INSERT INTO products (name, sku, pricing_type, unit_price, description, is_active, position)
-       VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, (SELECT COALESCE(MAX(position), -1) + 1 FROM products))) RETURNING *`,
-      [b.name, b.sku ?? null, b.pricing_type ?? 'one_time', b.unit_price ?? 0, b.description ?? null, b.is_active ?? true, b.position ?? null],
+      `INSERT INTO products (name, sku, pricing_type, unit_price, description, is_active, position, business_unit)
+       VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, (SELECT COALESCE(MAX(position), -1) + 1 FROM products)), $8) RETURNING *`,
+      [b.name, b.sku ?? null, b.pricing_type ?? 'one_time', b.unit_price ?? 0, b.description ?? null, b.is_active ?? true, b.position ?? null, b.business_unit ?? null],
     ))!
     await withTransaction((c) => audit(c, { entityType: 'product', entityId: p.id, action: 'create', actorId: req.user.id, changes: { ...b }, summary: `Added product ${p.name}` }))
     res.status(201).json(p)
@@ -52,8 +53,8 @@ productsRouter.patch(
     if (!before) throw notFound('Product')
     const n = { ...before, ...b }
     const after = (await one<Product>(
-      `UPDATE products SET name = $2, sku = $3, pricing_type = $4, unit_price = $5, description = $6, is_active = $7, position = $8 WHERE id = $1 RETURNING *`,
-      [before.id, n.name, n.sku, n.pricing_type, n.unit_price, n.description, n.is_active, n.position],
+      `UPDATE products SET name = $2, sku = $3, pricing_type = $4, unit_price = $5, description = $6, is_active = $7, position = $8, business_unit = $9 WHERE id = $1 RETURNING *`,
+      [before.id, n.name, n.sku, n.pricing_type, n.unit_price, n.description, n.is_active, n.position, n.business_unit],
     ))!
     const changes = diff(before as never, after as never)
     if (Object.keys(changes).length) await withTransaction((c) => audit(c, { entityType: 'product', entityId: after.id, action: 'update', actorId: req.user.id, changes, summary: `Updated product ${after.name}` }))

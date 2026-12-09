@@ -8,7 +8,7 @@ import type { Pipeline, Product, Stage, User } from '../../shared/types'
 import { BriefingCard, GoogleCard, LogInbox, SlackCard } from '../components/Integrations'
 import { ImportCard } from '../components/ImportCard'
 import { LinkCard } from '../components/LinkCard'
-import { PRICING_LABEL } from '../../shared/pricing'
+import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, PRICING_LABEL } from '../../shared/pricing'
 import { useQuery } from '../hooks'
 
 const FORECAST = ['pipeline', 'best_case', 'commit', 'closed', 'omitted'] as const
@@ -141,7 +141,7 @@ function PipelineCard({ p, isAdmin }: { p: Pipeline; isAdmin: boolean }) {
 function ProductsCard({ isAdmin }: { isAdmin: boolean }) {
   const toast = useToast()
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
-  const [form, setForm] = useState({ name: '', pricing_type: 'one_time' as Product['pricing_type'], unit_price: '' })
+  const [form, setForm] = useState({ name: '', pricing_type: 'one_time' as Product['pricing_type'], unit_price: '', business_unit: '' })
   const run = async (fn: () => Promise<unknown>, msg = 'Saved') => {
     try {
       await fn()
@@ -155,11 +155,17 @@ function ProductsCard({ isAdmin }: { isAdmin: boolean }) {
     <div className="card">
       <div className="card-h"><h2>Products</h2><span className="muted small right">add to deals to price them; deal amount becomes the sum of lines</span></div>
       <table className="table">
-        <thead><tr><th>Product</th><th>Pricing</th><th className="num">Default price</th><th>Status</th>{isAdmin && <th />}</tr></thead>
+        <thead><tr><th>Product</th><th>Business unit</th><th>Pricing</th><th className="num">Default price</th><th>Status</th>{isAdmin && <th />}</tr></thead>
         <tbody>
           {(products.data?.items ?? []).map((p) => (
             <tr key={p.id}>
               <td><strong>{p.name}</strong>{p.description && <div className="muted small">{p.description}</div>}</td>
+              <td>{isAdmin ? (
+                <select className="select sm" value={p.business_unit ?? ''} onChange={(e) => run(() => api.patch(`/api/products/${p.id}`, { business_unit: e.target.value || null }), 'Business unit saved')}>
+                  <option value="">— not mapped —</option>
+                  {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
+                </select>
+              ) : p.business_unit ? BUSINESS_UNIT_LABEL[p.business_unit] : <span className="muted">—</span>}</td>
               <td>{isAdmin ? (
                 <select className="select sm" value={p.pricing_type} onChange={(e) => run(() => api.patch(`/api/products/${p.id}`, { pricing_type: e.target.value }))}>
                   {(Object.keys(PRICING_LABEL) as Product['pricing_type'][]).map((k) => <option key={k} value={k}>{PRICING_LABEL[k]}</option>)}
@@ -173,10 +179,14 @@ function ProductsCard({ isAdmin }: { isAdmin: boolean }) {
         </tbody>
       </table>
       {isAdmin && (
-        <form className="row wrap" style={{ padding: 12, borderTop: '1px solid var(--border)' }} onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) run(() => api.post('/api/products', { name: form.name.trim(), pricing_type: form.pricing_type, unit_price: Number(form.unit_price) || 0 }), 'Product added').then(() => setForm({ name: '', pricing_type: 'one_time', unit_price: '' })) }}>
+        <form className="row wrap" style={{ padding: 12, borderTop: '1px solid var(--border)' }} onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) run(() => api.post('/api/products', { name: form.name.trim(), pricing_type: form.pricing_type, unit_price: Number(form.unit_price) || 0, business_unit: form.business_unit || null }), 'Product added').then(() => setForm({ name: '', pricing_type: 'one_time', unit_price: '', business_unit: '' })) }}>
           <input className="input sm" placeholder="New product name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ width: 220 }} />
           <select className="select sm" value={form.pricing_type} onChange={(e) => setForm({ ...form, pricing_type: e.target.value as Product['pricing_type'] })} style={{ width: 'auto' }}>
             {(Object.keys(PRICING_LABEL) as Product['pricing_type'][]).map((k) => <option key={k} value={k}>{PRICING_LABEL[k]}</option>)}
+          </select>
+          <select className="select sm" value={form.business_unit} onChange={(e) => setForm({ ...form, business_unit: e.target.value })} style={{ width: 'auto' }} title="Business unit">
+            <option value="">Business unit…</option>
+            {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
           </select>
           <input className="input sm" type="number" step="0.01" min={0} placeholder="Default price" value={form.unit_price} onChange={(e) => setForm({ ...form, unit_price: e.target.value })} style={{ width: 120 }} />
           <button className="btn sm primary">Add product</button>

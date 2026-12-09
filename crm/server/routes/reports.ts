@@ -22,6 +22,7 @@ interface Filters {
   ecosystem: string | null
   partnerType: string | null
   stageId: string | null
+  businessUnit: string | null
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -49,6 +50,7 @@ export function readFilters(q: Record<string, unknown>, today = new Date()): Fil
     ecosystem: str(q.ecosystem),
     partnerType: str(q.partner_type),
     stageId: uuid(q.stage_id),
+    businessUnit: ['erp_services', 'isv_services', 'ai_services', 'econet'].includes(String(q.business_unit)) ? String(q.business_unit) : null,
   }
 }
 
@@ -117,19 +119,20 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
     // One parameter list for every query. Postgres rejects a bind with more parameters than the
     // statement references, so GUARD references all of them (planner folds it away).
     //  $1 pipeline  $2 owner  $3 from  $4 to  $5 deal_type  $6 lead_source  $7 product
-    //  $8 ecosystem  $9 partner_type  $10 stage  $11 basis
-    const params = [f.pipelineId, f.ownerId, f.from, f.to, f.dealType, f.leadSource, f.productId, f.ecosystem, f.partnerType, f.stageId, f.basis]
+    //  $8 ecosystem  $9 partner_type  $10 stage  $11 basis  $12 business_unit
+    const params = [f.pipelineId, f.ownerId, f.from, f.to, f.dealType, f.leadSource, f.productId, f.ecosystem, f.partnerType, f.stageId, f.basis, f.businessUnit]
     const GUARD = `($1::uuid IS NULL OR TRUE) AND ($2::uuid IS NULL OR TRUE) AND ($3::date IS NULL OR TRUE) AND ($4::date IS NULL OR TRUE)
       AND ($5::text IS NULL OR TRUE) AND ($6::text IS NULL OR TRUE) AND ($7::uuid IS NULL OR TRUE) AND ($8::text IS NULL OR TRUE)
-      AND ($9::text IS NULL OR TRUE) AND ($10::uuid IS NULL OR TRUE) AND ($11::text IS NULL OR TRUE)`
+      AND ($9::text IS NULL OR TRUE) AND ($10::uuid IS NULL OR TRUE) AND ($11::text IS NULL OR TRUE) AND ($12::text IS NULL OR TRUE)`
     // Deal-level filters, on alias d.
     const dealFilter = `($5::text IS NULL OR d.deal_type = $5)
       AND ($6::text IS NULL OR lower(d.lead_source) = lower($6))
       AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM deal_products dpf WHERE dpf.deal_id = d.id AND dpf.product_id = $7))
       AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM companies cf WHERE cf.id = d.company_id AND $8 = ANY (cf.ecosystems)))
       AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM companies cf WHERE cf.id = d.company_id AND cf.partner_type = $9))
-      AND ($10::uuid IS NULL OR d.stage_id = $10)`
-    const noDealFilter = `($5::text IS NULL AND $6::text IS NULL AND $7::uuid IS NULL AND $8::text IS NULL AND $9::text IS NULL AND $10::uuid IS NULL)`
+      AND ($10::uuid IS NULL OR d.stage_id = $10)
+      AND ($12::text IS NULL OR d.business_unit = $12 OR EXISTS (SELECT 1 FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit = $12))`
+    const noDealFilter = `($5::text IS NULL AND $6::text IS NULL AND $7::uuid IS NULL AND $8::text IS NULL AND $9::text IS NULL AND $10::uuid IS NULL AND $12::text IS NULL)`
     const scope = `d.archived_at IS NULL AND ($1::uuid IS NULL OR d.pipeline_id = $1) AND ($2::uuid IS NULL OR d.owner_id = $2) AND ${dealFilter} AND ${GUARD}`
     const col = rangeColumn(f.basis)
     const inRange = `${col} >= $3::date AND ${col} < ($4::date + interval '1 day')`

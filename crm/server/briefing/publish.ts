@@ -69,7 +69,7 @@ function cell(v: unknown): string | number | null {
 /** Everything the briefing gets. Exported so a test can check the shape without Google. */
 export async function buildTabs(now = new Date()): Promise<Tab[]> {
   const today = isoDate(now)
-  const dealCols = ['title', 'company', 'stage', 'status', 'owner', 'amount', 'mrr', 'contract_value', 'expected_close_date', 'next_activity_at', 'days_in_stage', 'last_activity_at', 'products', 'deal_type', 'lead_source', 'ecosystems']
+  const dealCols = ['title', 'company', 'stage', 'status', 'owner', 'amount', 'mrr', 'contract_value', 'expected_close_date', 'next_activity_at', 'days_in_stage', 'last_activity_at', 'products', 'business_unit', 'business_units', 'deal_type', 'lead_source', 'ecosystems']
   const open = await reportTab('Open deals', { object: 'deals', filters: [{ field: 'status', op: 'eq', value: 'open' }], columns: dealCols, sort: { field: 'amount', dir: 'desc' } }, '/deals')
   // Attention flags for open deals, in one pass so the briefing can call out what needs a nudge.
   const flagRows = await query<{ id: string; flags: string[] }>(
@@ -82,7 +82,7 @@ export async function buildTabs(now = new Date()): Promise<Tab[]> {
     const link = String(row[row.length - 1])
     row.splice(row.length - 1, 0, flagsById.get(link.slice(link.lastIndexOf('/') + 1)) ?? '')
   }
-  const closed = await reportTab('Closed last 30 days', { object: 'deals', filters: [{ field: 'status', op: 'in', value: ['won', 'lost'] }, { field: 'closed_at', op: 'last_days', value: 30 }], columns: ['title', 'company', 'status', 'owner', 'amount', 'contract_value', 'closed_at', 'lost_reason', 'products'], sort: { field: 'closed_at', dir: 'desc' } }, '/deals')
+  const closed = await reportTab('Closed last 30 days', { object: 'deals', filters: [{ field: 'status', op: 'in', value: ['won', 'lost'] }, { field: 'closed_at', op: 'last_days', value: 30 }], columns: ['title', 'company', 'status', 'owner', 'amount', 'contract_value', 'closed_at', 'lost_reason', 'products', 'business_unit'], sort: { field: 'closed_at', dir: 'desc' } }, '/deals')
   const steps = await reportTab('Next steps', { object: 'activities', filters: [{ field: 'completed_at', op: 'is_null' }, { field: 'due_at', op: 'not_null' }, { field: 'due_at', op: 'lte', value: daysFromNow(14) }], columns: ['state', 'due_at', 'type', 'subject', 'deal', 'company', 'contact', 'owner', 'days_overdue'], sort: { field: 'due_at', dir: 'asc' } }, null)
   const ending = await reportTab('Contracts ending 90 days', { object: 'deals', filters: [{ field: 'status', op: 'eq', value: 'won' }, { field: 'contract_end_date', op: 'between', value: [today, daysFromNow(90)] }], columns: ['title', 'company', 'owner', 'mrr', 'contract_value', 'contract_start_date', 'contract_months', 'contract_end_date', 'renewal_of'], sort: { field: 'contract_end_date', dir: 'asc' } }, '/deals')
   const stale = await reportTab('Needs attention', { object: 'deals', filters: [{ field: 'status', op: 'eq', value: 'open' }, { field: 'open_tasks', op: 'eq', value: 0 }], columns: ['title', 'company', 'stage', 'owner', 'amount', 'days_in_stage', 'last_activity_at', 'expected_close_date'], sort: { field: 'amount', dir: 'desc' } }, '/deals')

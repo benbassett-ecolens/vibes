@@ -49,4 +49,7 @@ export function contractTotal(lines: LineInput[], contractMonths: number | null)
 export const PRICING_LABEL: Record<PricingType, string> = { one_time: 'One-time $', monthly: 'Monthly $', percent: '% of revenue' }
 
 export const DEAL_TYPES = ['new_business', 'renewal', 'upsell'] as const
+export const BUSINESS_UNITS = ['erp_services', 'isv_services', 'ai_services', 'econet'] as const
+export type BusinessUnit = (typeof BUSINESS_UNITS)[number]
+export const BUSINESS_UNIT_LABEL: Record<BusinessUnit, string> = { erp_services: 'ERP Services', isv_services: 'ISV Services', ai_services: 'AI Services', econet: 'EcoNet' }
 export const DEAL_TYPE_LABEL: Record<(typeof DEAL_TYPES)[number], string> = { new_business: 'New business', renewal: 'Renewal', upsell: 'Upsell' }

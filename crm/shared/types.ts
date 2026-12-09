@@ -1,3 +1,4 @@
+import type { BusinessUnit } from './pricing.js'
 // Types shared by the server (API responses) and the client.
 
 export type Role = 'admin' | 'member'
@@ -118,6 +119,8 @@ export interface Deal {
   lead_source: string | null
   amount_from_products: boolean
   deal_type: DealType
+  business_unit: BusinessUnit | null
+  business_units?: string[] | null // every unit across the product lines
   contract_months: number | null
   contract_start_date: string | null
   contract_end_date?: string | null
@@ -333,6 +336,7 @@ export interface Product {
   unit_price: number
   description: string | null
   is_active: boolean
+  business_unit: BusinessUnit | null
   position: number
   created_at: string
   updated_at: string

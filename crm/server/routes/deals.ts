@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { BUSINESS_UNITS, type BusinessUnit } from '../../shared/pricing.js'
 import { z } from 'zod'
 import type pg from 'pg'
 import { audit, diff } from '../audit.js'
@@ -25,6 +26,7 @@ const dealSchema = z.object({
   lost_reason: z.string().trim().max(200).nullable().optional(),
   lead_source: z.string().trim().max(120).nullable().optional(),
   deal_type: z.enum(['new_business', 'renewal', 'upsell']).optional(),
+  business_unit: z.enum(['erp_services', 'isv_services', 'ai_services', 'econet']).nullable().optional(),
   contract_months: z.number().int().min(1).max(240).nullable().optional(),
   contract_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   description: z.string().max(20000).nullable().optional(),
@@ -76,6 +78,7 @@ export const DEAL_SELECT = `
     NULLIF(TRIM(CONCAT(ct.first_name, ' ', ct.last_name)), '') AS contact_name,
     ROUND(d.amount * s.probability / 100.0, 2) AS weighted_amount,
     (SELECT title FROM deals r WHERE r.id = d.renewal_of_deal_id) AS renewal_of_title,
+    (SELECT array_agg(DISTINCT pb.business_unit) FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit IS NOT NULL) AS business_units,
     (d.contract_start_date + (d.contract_months || ' months')::interval)::date AS contract_end_date,
     CASE WHEN d.renewal_created_at IS NULL AND d.contract_months IS NOT NULL AND d.contract_start_date IS NOT NULL
          THEN (d.contract_start_date + ${config.renewalLeadDays}) ELSE NULL END AS renewal_due_date,
@@ -143,6 +146,11 @@ function buildFilters(q: Record<string, unknown>): { where: string[]; params: un
     if (f) where.push(f)
   }
   if (typeof q.deal_type === 'string' && ['new_business', 'renewal', 'upsell'].includes(q.deal_type)) add('d.deal_type = ?', q.deal_type)
+  if (typeof q.business_unit === 'string' && BUSINESS_UNITS.includes(q.business_unit as BusinessUnit)) {
+    // Primary unit, or any product line in that unit.
+    params.push(q.business_unit)
+    where.push(`(d.business_unit = $${params.length} OR EXISTS (SELECT 1 FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit = $${params.length}))`)
+  }
   if (typeof q.age === 'string' && q.age in AGE_SQL) where.push(AGE_SQL[q.age])
   if (typeof q.product_id === 'string' && q.product_id) add('EXISTS (SELECT 1 FROM deal_products dp WHERE dp.deal_id = d.id AND dp.product_id = ?)', q.product_id)
   if (typeof q.ecosystem === 'string' && q.ecosystem) add('EXISTS (SELECT 1 FROM unnest(co.ecosystems) e WHERE lower(e) = lower(?))', q.ecosystem)
@@ -391,10 +399,10 @@ dealsRouter.post(
       const closedAt = stage.kind === 'open' ? null : new Date().toISOString()
       if (stage.kind === 'won' && !body.contract_months) throw new HttpError(400, 'Contract length is required to create a deal as won', { code: 'contract_months_required' })
       const d = (await one<Deal>(
-        `INSERT INTO deals (title, pipeline_id, stage_id, amount, currency, company_id, contact_id, owner_id, expected_close_date, lost_reason, lead_source, deal_type, contract_months, contract_start_date, description, closed_at, created_by, position)
+        `INSERT INTO deals (title, pipeline_id, stage_id, amount, currency, company_id, contact_id, owner_id, expected_close_date, lost_reason, lead_source, deal_type, contract_months, contract_start_date, description, closed_at, created_by, position, business_unit)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, (SELECT COALESCE(MAX(position), 0) + 1 FROM deals WHERE stage_id = $3))
          RETURNING *`,
-        [body.title, pipelineId, stage.id, body.amount ?? 0, body.currency ?? 'USD', body.company_id, body.contact_id, body.owner_id ?? req.user.id, body.expected_close_date, body.lost_reason ?? null, body.lead_source, body.deal_type, body.contract_months ?? null, body.contract_start_date ?? (stage.kind === 'won' ? new Date().toISOString().slice(0, 10) : null), body.description ?? null, closedAt, req.user.id],
+        [body.title, pipelineId, stage.id, body.amount ?? 0, body.currency ?? 'USD', body.company_id, body.contact_id, body.owner_id ?? req.user.id, body.expected_close_date, body.lost_reason ?? null, body.lead_source, body.deal_type, body.contract_months ?? null, body.contract_start_date ?? (stage.kind === 'won' ? new Date().toISOString().slice(0, 10) : null), body.description ?? null, closedAt, req.user.id, body.business_unit ?? null],
         client,
       ))!
       await query('INSERT INTO deal_stage_history (deal_id, from_stage_id, to_stage_id, changed_by) VALUES ($1, NULL, $2, $3)', [d.id, stage.id, req.user.id], client)
@@ -446,12 +454,12 @@ dealsRouter.patch(
       // Plain field update first; a stage change (below) then owns closed_at / lost_reason.
       const after = (await one<Deal>(
         `UPDATE deals SET title = $2, amount = CASE WHEN amount_from_products THEN amount ELSE $3 END, currency = $4, company_id = $5, contact_id = $6, owner_id = $7,
-           expected_close_date = $8, lost_reason = $9, description = $10, lead_source = $11, deal_type = $12, contract_months = $13, contract_start_date = $14
+           expected_close_date = $8, lost_reason = $9, description = $10, lead_source = $11, deal_type = $12, contract_months = $13, contract_start_date = $14, business_unit = $15
          WHERE id = $1 RETURNING *`,
-        [before.id, next.title, next.amount, next.currency, next.company_id, next.contact_id, next.owner_id, next.expected_close_date, next.lost_reason, next.description, next.lead_source, next.deal_type, next.contract_months, next.contract_start_date],
+        [before.id, next.title, next.amount, next.currency, next.company_id, next.contact_id, next.owner_id, next.expected_close_date, next.lost_reason, next.description, next.lead_source, next.deal_type, next.contract_months, next.contract_start_date, next.business_unit],
         client,
       ))!
-      const pick = (d: Deal) => ({ title: d.title, amount: d.amount, currency: d.currency, company_id: d.company_id, contact_id: d.contact_id, owner_id: d.owner_id, expected_close_date: d.expected_close_date, description: d.description, lost_reason: d.lost_reason, lead_source: d.lead_source, deal_type: d.deal_type, contract_months: d.contract_months, contract_start_date: d.contract_start_date })
+      const pick = (d: Deal) => ({ title: d.title, amount: d.amount, currency: d.currency, company_id: d.company_id, contact_id: d.contact_id, owner_id: d.owner_id, expected_close_date: d.expected_close_date, description: d.description, lost_reason: d.lost_reason, lead_source: d.lead_source, deal_type: d.deal_type, business_unit: d.business_unit, contract_months: d.contract_months, contract_start_date: d.contract_start_date })
       const fieldChanges = diff(pick(before), pick(after))
       const stageChanging = !(body.pipeline_id && body.pipeline_id !== before.pipeline_id) && !!body.stage_id && body.stage_id !== before.stage_id
       if (stageChanging) delete fieldChanges.lost_reason // recorded with the stage change below

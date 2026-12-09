@@ -62,6 +62,8 @@ const DEALS: ObjectDef = {
     f('partner_type', 'Partner type', 'text', 'co.partner_type'),
     f('contact', 'Main contact', 'text', `NULLIF(TRIM(CONCAT(ct.first_name, ' ', ct.last_name)), '')`, { groupable: false }),
     f('deal_type', 'Deal type', 'enum', 'd.deal_type', { options: ['new_business', 'renewal', 'upsell'] }),
+    f('business_unit', 'Business unit', 'enum', 'd.business_unit', { options: ['erp_services', 'isv_services', 'ai_services', 'econet'] }),
+    f('business_units', 'Business units (all lines)', 'text', `(SELECT string_agg(DISTINCT pb.business_unit, ', ') FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit IS NOT NULL)`),
     f('lead_source', 'Lead source', 'text', 'd.lead_source'),
     f('products', 'Products', 'text', `(SELECT string_agg(pr.name, ', ' ORDER BY dp.position) FROM deal_products dp JOIN products pr ON pr.id = dp.product_id WHERE dp.deal_id = d.id)`, { lookup: 'products' }),
     f('amount', 'First-year value', 'money', 'd.amount'),

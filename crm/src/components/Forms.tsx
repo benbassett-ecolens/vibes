@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 import { useRefData } from '../refdata'
 import { Field, Modal, useToast } from './ui'
 import { toLocalInputDateTime, fromLocalInputDateTime } from '../format'
-import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
+import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, DEAL_TYPES, DEAL_TYPE_LABEL, type BusinessUnit } from '../../shared/pricing'
 import { CompanyPicker, ContactPicker, OwnerSelect } from './Pickers'
 import type { Company, CompanyKind, Contact, Deal, ContactInfluence } from '../../shared/types'
 import { COMPANY_KIND_LABEL, INFLUENCE_LABEL } from '../../shared/types'
@@ -30,6 +30,7 @@ export function DealForm({ initial, onClose, onSaved, defaults }: { initial?: De
     expected_close_date: base?.expected_close_date ?? '',
     lead_source: base?.lead_source ?? '',
     deal_type: base?.deal_type ?? 'new_business',
+    business_unit: (base?.business_unit ?? '') as BusinessUnit | '',
     contract_months: base?.contract_months?.toString() ?? '',
     contract_start_date: base?.contract_start_date ?? '',
     description: base?.description ?? '',
@@ -67,6 +68,7 @@ export function DealForm({ initial, onClose, onSaved, defaults }: { initial?: De
         expected_close_date: form.expected_close_date || null,
         lead_source: form.lead_source.trim(),
         deal_type: form.deal_type,
+        business_unit: form.business_unit || null,
         contract_months: form.contract_months === '' ? null : Number(form.contract_months),
         contract_start_date: form.contract_start_date || null,
         description: form.description || null,
@@ -111,6 +113,12 @@ export function DealForm({ initial, onClose, onSaved, defaults }: { initial?: De
           <Field label="Deal type *">
             <select className="select" value={form.deal_type} onChange={(e) => set({ deal_type: e.target.value as typeof form.deal_type })}>
               {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
+            </select>
+          </Field>
+          <Field label="Business unit">
+            <select className="select" value={form.business_unit} onChange={(e) => set({ business_unit: e.target.value as BusinessUnit | '' })}>
+              <option value="">From products (auto)</option>
+              {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
             </select>
           </Field>
           <Field label="Contract length (months)"><input className="input" type="number" min={1} max={240} placeholder="required to close won" value={form.contract_months} onChange={(e) => set({ contract_months: e.target.value })} /></Field>

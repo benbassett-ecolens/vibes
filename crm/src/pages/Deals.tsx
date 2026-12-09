@@ -10,7 +10,7 @@ import { OwnerSelect } from '../components/Pickers'
 import { Avatar, Modal, Pager, SortableTable, useSort, useToast, type Column } from '../components/ui'
 import type { ActivityType, Deal, DealFlag, Paged, Product, Stage } from '../../shared/types'
 import { ACTIVITY_ICON } from '../components/Timeline'
-import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
+import { BUSINESS_UNITS, BUSINESS_UNIT_LABEL, DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
 import { Field } from '../components/ui'
 import { ApiError } from '../api'
 
@@ -280,6 +280,7 @@ function DealList({ pipelineId, filters, order }: { pipelineId: string; filters:
     { key: 'weighted', label: 'Weighted', sortable: true, num: true, render: (d) => <span className="muted">{money(d.weighted_amount, d.currency)}</span> },
     { key: 'owner', label: 'Owner', sortable: true, render: (d) => <span className="row"><Avatar name={d.owner_name} /> {d.owner_name ?? '—'}</span> },
     { key: 'type', label: 'Type', render: (d) => <span className="muted small">{DEAL_TYPE_LABEL[d.deal_type]}</span> },
+    { key: 'bu', label: 'Business unit', render: (d) => <span className="muted small">{d.business_unit ? BUSINESS_UNIT_LABEL[d.business_unit] : '—'}</span> },
     { key: 'ecosystem', label: 'Ecosystem', render: (d) => <span className="muted small">{(d.company_ecosystems ?? []).join(', ') || '—'}</span> },
     { key: 'expected_close_date', label: 'Expected close', sortable: true, render: (d) => <span className={d.stage_kind === 'open' && d.expected_close_date && new Date(`${d.expected_close_date}T23:59:59`) < new Date() ? 'error' : ''}>{fmtDate(d.expected_close_date)}</span> },
     { key: 'flags', label: 'Flags', render: (d) => <span className="row wrap" style={{ gap: 4 }}>{dealFlags(d).map((f) => <span key={f.key} className={`flag ${f.kind}`}>{f.label}</span>)}</span> },
@@ -312,6 +313,7 @@ export function DealsPage() {
   const status = params.get('status') ?? ''
   const flag = params.get('flag') ?? ''
   const dealType = params.get('type') ?? ''
+  const businessUnit = params.get('bu') ?? ''
   const stageId = params.get('stage') ?? ''
   const age = params.get('age') ?? ''
   const dateField = params.get('date_field') ?? 'created'
@@ -322,14 +324,14 @@ export function DealsPage() {
   const ecosystem = params.get('ecosystem') ?? ''
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const ecosystems = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/companies/ecosystems'), [])
-  const activeFilters = [owner, flag, dealType, stageId, age, productId, ecosystem, dateFrom || dateTo].filter(Boolean).length
+  const activeFilters = [owner, flag, dealType, businessUnit, stageId, age, productId, ecosystem, dateFrom || dateTo].filter(Boolean).length
   const setParam = (k: string, v: string) => {
     const next = new URLSearchParams(params)
     if (v) next.set(k, v)
     else next.delete(k)
     setParams(next, { replace: true })
   }
-  const filters = useMemo(() => ({ q: dq, owner_id: owner, flag, deal_type: dealType, stage_id: stageId, age, product_id: productId, ecosystem, ...(dateFrom || dateTo ? { date_field: dateField, date_from: dateFrom, date_to: dateTo } : {}), ...(view === 'list' && status ? { status } : {}) }), [dq, owner, status, view, flag, dealType, stageId, age, productId, ecosystem, dateField, dateFrom, dateTo])
+  const filters = useMemo(() => ({ q: dq, owner_id: owner, flag, deal_type: dealType, business_unit: businessUnit, stage_id: stageId, age, product_id: productId, ecosystem, ...(dateFrom || dateTo ? { date_field: dateField, date_from: dateFrom, date_to: dateTo } : {}), ...(view === 'list' && status ? { status } : {}) }), [dq, owner, status, view, flag, dealType, businessUnit, stageId, age, productId, ecosystem, dateField, dateFrom, dateTo])
   const currentPipeline = pipelines.find((p) => p.id === pipelineId)
 
   if (!loaded) return <div className="content muted">Loading…</div>
@@ -361,6 +363,10 @@ export function DealsPage() {
           <select className="select" value={dealType} onChange={(e) => setParam('type', e.target.value)}>
             <option value="">All types</option>
             {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
+          </select>
+          <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit (primary, or any product line in it)">
+            <option value="">Any business unit</option>
+            {BUSINESS_UNITS.map((u) => <option key={u} value={u}>{BUSINESS_UNIT_LABEL[u]}</option>)}
           </select>
           <select className="select" value={order} onChange={(e) => setParam('order', e.target.value === 'manual' ? '' : e.target.value)} title="Sort deals">
             {DEAL_ORDERS.map((o) => <option key={o} value={o}>{DEAL_ORDER_LABEL[o]}</option>)}

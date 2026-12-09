@@ -22,7 +22,7 @@ enterprise sprawl is not.
 | **Export** | CSV for deals, contacts, companies, activities, stage history and the full audit log. |
 | **Gmail & Calendar sync** | Each person connects their own Google account (Settings). Emails and calendar invites that involve a CRM contact are logged automatically as email/meeting activities on the right deal, with a link back to Gmail/Calendar. Meeting participants become contacts and are associated with companies by email domain; after every sync, unlinked contacts whose domain identifies a company are linked to it. Senders we cannot match are listed so you can create the contact in one click. Customer emails reset a deal's rot timer. |
 | **Slack to-dos** | Every task assigned to you is mirrored to a Slack DM with a **Mark done** button. Done in Slack = done in the CRM; done in the CRM updates the Slack card. `/todo <what> \| <when>` in Slack creates a CRM task. A nudge lands in the card's thread when the task comes due. |
-| **Products** | A product catalogue (one-time, monthly, or percent-of-basis pricing). Add lines to a deal and the deal amount becomes the sum of the lines; reports show revenue by product. |
+| **Products** | A product catalogue (one-time, monthly, or percent-of-basis pricing), each mapped to a business unit. Add lines to a deal and the deal amount becomes the sum of the lines; reports show revenue by product. |
 | **Required fields** | A deal cannot be created without a main contact that has an email address, an expected close date, a lead source, a deal type (new business / renewal / upsell) and a scheduled next activity (date + description). Company is optional and fills in from the main contact when known. Contract length is optional at creation and required to close won. |
 | **Flags** | Every open deal is checked for: close date overdue, overdue activity, no next step, rotting. Flags appear on board cards, in the list (with a filter), on the deal page, on the dashboard and in Reports. |
 | **Renewals** | Closing won records the contract start date (defaults to the close date). 45 days into the contract (`RENEWAL_LEAD_DAYS`) the scheduled job creates the renewal deal: same company, contact, owner and products, expected close = contract end date, and a task 90 days before the end to start the renewal conversation. |
@@ -273,6 +273,21 @@ stages, imports, Start fresh, and other users' roles. **Members** are everyone e
 an ecolens.io account; they see and edit every deal, contact and company. Admins change roles in
 Settings → Users. `ADMIN_EMAILS` only seeds the role the first time an address signs in; after that
 the Settings page is the source of truth.
+
+## Business units
+
+Ecolens has four business units: **ERP Services, ISV Services, AI Services, EcoNet**. Every
+product maps to one (Settings → Products, the Business unit column; admins only). A deal carries
+a **primary business unit** that fills itself from the deal's first product line that has a unit,
+and stays as set when someone picks it by hand on the deal form (leave the field on "From
+products (auto)" to keep it automatic). Mapping a product later fills every deal that carries it
+and has no unit yet. Migration 025 seeds the mapping from product names (Core ERP → ERP
+Services, AI → AI Services, EcoNet → EcoNet) and backfills existing deals.
+
+Where it shows up: the Deals toolbar filter (primary unit, or any product line in that unit),
+a Business unit column in the deal list, the deal page, the Reports toolbar (tiles and their
+linked reports), the report builder (`Business unit` to filter or group by, `Business units
+(all lines)` for deals that span units) and the daily briefing sheet.
 
 ## Products & deal value
 
