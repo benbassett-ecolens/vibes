@@ -129,7 +129,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .topbar { display: flex; align-items: center; gap: 12px; padding: 16px 24px 0; }
 .topbar h1 { flex: 1; }
 .content { padding: 16px 24px 40px; flex: 1; min-width: 0; }
-.content.full { padding-right: 0; }
+.content.full { padding-right: 0; padding-bottom: 8px; }
 
 .env-banner { background: var(--warning); color: #1a1200; text-align: center; font-weight: 600; font-size: 12px; padding: 4px 8px; letter-spacing: 0.04em; }
 
@@ -224,7 +224,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .kv dd.editable:hover { background: var(--surface-2); }
 
 /* ---- Tables ---- */
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.table-wrap { overflow-x: auto; scrollbar-width: auto; scrollbar-color: var(--border-strong) var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table th, .table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table th { font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--surface-2); white-space: nowrap; position: sticky; top: 0; }
@@ -240,8 +240,14 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .empty { padding: 40px; text-align: center; color: var(--text-3); }
 
 /* ---- Kanban ---- */
-.board { display: flex; gap: 14px; overflow-x: auto; padding: 2px 2px 16px; align-items: flex-start; min-height: 60vh; }
-.col { flex: 0 0 280px; background: var(--col-bg, #eceeea); border: 1px solid var(--col-border, transparent); border-radius: var(--radius); display: flex; flex-direction: column; max-height: calc(100vh - 190px); }
+.board { display: flex; gap: 14px; overflow-x: scroll; overflow-y: hidden; padding: 2px 2px 8px; align-items: flex-start; min-height: 320px; scrollbar-gutter: stable; }
+/* Always-visible scrollbar (macOS hides overlay scrollbars until you scroll). */
+.board::-webkit-scrollbar { height: 12px; }
+.board::-webkit-scrollbar-track { background: var(--surface-2); border-radius: 6px; }
+.board::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 2px solid var(--surface-2); }
+.board::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+.board { scrollbar-width: auto; scrollbar-color: var(--border-strong) var(--surface-2); }
+.col { flex: 0 0 280px; background: var(--col-bg, #eceeea); border: 1px solid var(--col-border, transparent); border-radius: var(--radius); display: flex; flex-direction: column; max-height: 100%; }
 .col.over { outline: 2px dashed var(--brand); outline-offset: -2px; }
 .col .col-h { padding: 10px 12px 8px; border-top: 3px solid var(--border-strong); border-radius: var(--radius) var(--radius) 0 0; border-bottom: 1px solid var(--col-border, rgba(0, 0, 0, 0.05)); }
 .col .col-h .name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
@@ -438,3 +444,7 @@ a.stat-link:hover .stat-go { color: var(--brand-2); }
 .chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-2); }
 .rb-section .select, .rb-section .input { width: auto; }
 .report-builder .field .select, .report-builder .field .input { width: 100%; }
+
+.table-wrap::-webkit-scrollbar { height: 12px; }
+.table-wrap::-webkit-scrollbar-track { background: var(--surface-2); }
+.table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 2px solid var(--surface-2); }

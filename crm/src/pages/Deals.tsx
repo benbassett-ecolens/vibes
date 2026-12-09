@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, qs } from '../api'
 import { useAuth } from '../auth'
@@ -203,13 +203,25 @@ export function Kanban({ pipelineId, filters, order }: { pipelineId: string; fil
   const stages = pipeline.stages.filter((s) => !hideClosed || s.kind === 'open')
   const byStage = new Map<string, Deal[]>()
   for (const d of data?.items ?? []) byStage.set(d.stage_id, [...(byStage.get(d.stage_id) ?? []), d])
+  // Size the board to the viewport so its horizontal scrollbar is always on screen; columns scroll inside.
+  const boardRef = useRef<HTMLDivElement>(null)
+  const [boardHeight, setBoardHeight] = useState<string>('60vh')
+  useLayoutEffect(() => {
+    const fit = () => {
+      const top = boardRef.current?.getBoundingClientRect().top ?? 0
+      setBoardHeight(`${Math.max(320, window.innerHeight - top - 12)}px`)
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [])
   return (
     <>
       <div className="row small muted" style={{ marginBottom: 8 }}>
         <label className="row"><input type="checkbox" checked={hideClosed} onChange={(e) => setHideClosed(e.target.checked)} /> Hide won/lost columns</label>
         <span className="right">Drag cards between stages. Red edge = rotting (idle past the stage limit).</span>
       </div>
-      <div className="board" onDragEnd={() => { setDragId(null); setDraggingOver(null) }}>
+      <div className="board" ref={boardRef} style={{ height: boardHeight }} onDragEnd={() => { setDragId(null); setDraggingOver(null) }}>
         {stages.map((s) => (
           <Column_ key={s.id} stage={s} deals={orderDeals(byStage.get(s.id) ?? [], order)} onDrop={move} dragId={dragId} setDragId={setDragId} draggingOver={draggingOver} setDraggingOver={setDraggingOver} />
         ))}
