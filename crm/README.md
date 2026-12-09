@@ -256,7 +256,7 @@ flags), **Needs attention** (open deals with no next step), **Next steps** (open
 with its CRM link. Header rows are frozen; values are raw (ISO dates, plain numbers).
 
 How it runs: Cloud Scheduler job `crm-briefing` calls `POST /api/internal/briefing` daily
-(`BRIEFING_SCHEDULE`, default 05:00 in `BRIEFING_TZ`, default America/New_York) with the same
+(`BRIEFING_SCHEDULE`, default 02:00 in `BRIEFING_TZ`, default America/Chicago (Central)) with the same
 shared secret as the sync job. Admins can also press **Publish now** in Settings → Daily briefing
 sheet, which shows the last runs. Each run is recorded in `briefing_publishes`.
 

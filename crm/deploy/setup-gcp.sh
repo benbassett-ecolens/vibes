@@ -33,8 +33,8 @@ SLACK_BOT_TOKEN="${SLACK_BOT_TOKEN:-}"        # optional: Slack to-do sync (see 
 SLACK_SIGNING_SECRET="${SLACK_SIGNING_SECRET:-}"
 SYNC_SCHEDULE="${SYNC_SCHEDULE:-*/10 * * * *}" # Cloud Scheduler cadence for sync + maintenance
 BRIEFING_SHEET_ID="${BRIEFING_SHEET_ID:-}"     # "Daily Briefing Data" spreadsheet id; the sheet must be shared with the run service account
-BRIEFING_SCHEDULE="${BRIEFING_SCHEDULE:-0 5 * * *}" # daily push of the briefing sheet
-BRIEFING_TZ="${BRIEFING_TZ:-America/New_York}"
+BRIEFING_SCHEDULE="${BRIEFING_SCHEDULE:-0 2 * * *}" # daily push of the briefing sheet
+BRIEFING_TZ="${BRIEFING_TZ:-America/Chicago}"
 AUDIT_RETENTION_MONTHS="${AUDIT_RETENTION_MONTHS:-12}"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
