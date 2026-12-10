@@ -369,7 +369,7 @@ export function DealsPage() {
             <option value="">All types</option>
             {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
           </select>
-          <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit (primary, or any product line in it)">
+          <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit">
             <option value="">Any business unit</option>
             {businessUnits.map((u) => <option key={u.key} value={u.key}>{u.name}</option>)}
           </select>

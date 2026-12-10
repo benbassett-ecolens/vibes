@@ -282,13 +282,19 @@ maps to one (Settings → Products, the Business unit column; admins only). A de
 **primary business unit** that fills itself from the deal's first product line that has a unit,
 and stays as set when someone picks it by hand on the deal form (leave the field on "From
 products (auto)" to keep it automatic). Mapping a product later fills every deal that carries it
-and has no unit yet. Renaming a unit renames it everywhere at once; removing one clears it from
-the products and deals that carried it (the card shows those counts before you confirm).
+and has no unit yet. An auto-created renewal copies the unit of the deal it renews. Renaming a
+unit renames it everywhere at once; removing one clears it from the products and deals that
+carried it (the card shows those counts before you confirm).
 
-Where it shows up: the Deals toolbar filter (primary unit, or any product line in that unit),
-a Business unit column in the deal list, the deal page, the Reports toolbar (tiles and their
-linked reports), the report builder (`Business unit` to filter or group by, `Business units
-(all lines)` for deals that span units) and the daily briefing sheet.
+Where it shows up: the Deals toolbar filter and the Reports toolbar filter (both match the
+deal's own unit only, so every deal counts under exactly one unit), a Business unit column in
+the deal list, the deal page, the Reports tiles and their linked reports, the report builder
+(`Business unit` to filter or group by; `Product business units (from lines)` lists the units
+of a deal's product lines for deals that span units), the daily briefing sheet (one Business
+unit column, the deal's own) and the dashboard's **Value by business unit** chart: first-year
+value and deal count per unit for open, won, lost and deferred (open deals parked in the
+Deferred stage), with won and lost over the last 12 months and an Unassigned row for deals
+without a unit.
 
 ## Products & deal value
 

@@ -131,7 +131,7 @@ export async function computeSummary(f: Filters, light = false): Promise<ReportS
       AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM companies cf WHERE cf.id = d.company_id AND $8 = ANY (cf.ecosystems)))
       AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM companies cf WHERE cf.id = d.company_id AND cf.partner_type = $9))
       AND ($10::uuid IS NULL OR d.stage_id = $10)
-      AND ($12::text IS NULL OR d.business_unit = $12 OR EXISTS (SELECT 1 FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit = $12))`
+      AND ($12::text IS NULL OR d.business_unit = $12)`
     const noDealFilter = `($5::text IS NULL AND $6::text IS NULL AND $7::uuid IS NULL AND $8::text IS NULL AND $9::text IS NULL AND $10::uuid IS NULL AND $12::text IS NULL)`
     const scope = `d.archived_at IS NULL AND ($1::uuid IS NULL OR d.pipeline_id = $1) AND ($2::uuid IS NULL OR d.owner_id = $2) AND ${dealFilter} AND ${GUARD}`
     const col = rangeColumn(f.basis)
@@ -630,5 +630,56 @@ reportsRouter.delete(
     const rows = await query(`DELETE FROM saved_reports WHERE id = $1 RETURNING id`, [req.params.id])
     if (!rows.length) throw notFound('Report')
     res.status(204).end()
+  }),
+)
+
+// ---------- Value by business unit (dashboard chart) ----------
+
+export interface BusinessUnitValueRow {
+  key: string | null
+  name: string
+  open_value: number
+  open_count: number
+  deferred_value: number
+  deferred_count: number
+  won_value: number
+  won_count: number
+  lost_value: number
+  lost_count: number
+}
+
+/**
+ * First-year value per business unit: open pipeline and deferred deals as of now; won and lost
+ * closed in the last `months` months. Deferred = open deals sitting in a stage named "Deferred".
+ */
+export async function valueByBusinessUnit(months = 12): Promise<BusinessUnitValueRow[]> {
+  return query<BusinessUnitValueRow>(
+    `WITH units AS (
+       SELECT key, name, position FROM business_units
+       UNION ALL SELECT NULL, 'Unassigned', 1000)
+     SELECT u.key, u.name,
+       COALESCE(SUM(d.amount) FILTER (WHERE s.kind = 'open' AND s.name NOT ILIKE 'deferred'), 0)::float AS open_value,
+       COUNT(d.id) FILTER (WHERE s.kind = 'open' AND s.name NOT ILIKE 'deferred')::int AS open_count,
+       COALESCE(SUM(d.amount) FILTER (WHERE s.kind = 'open' AND s.name ILIKE 'deferred'), 0)::float AS deferred_value,
+       COUNT(d.id) FILTER (WHERE s.kind = 'open' AND s.name ILIKE 'deferred')::int AS deferred_count,
+       COALESCE(SUM(d.amount) FILTER (WHERE s.kind = 'won' AND d.closed_at >= now() - ($1 || ' months')::interval), 0)::float AS won_value,
+       COUNT(d.id) FILTER (WHERE s.kind = 'won' AND d.closed_at >= now() - ($1 || ' months')::interval)::int AS won_count,
+       COALESCE(SUM(d.amount) FILTER (WHERE s.kind = 'lost' AND d.closed_at >= now() - ($1 || ' months')::interval), 0)::float AS lost_value,
+       COUNT(d.id) FILTER (WHERE s.kind = 'lost' AND d.closed_at >= now() - ($1 || ' months')::interval)::int AS lost_count
+     FROM units u
+     LEFT JOIN deals d ON d.archived_at IS NULL AND d.business_unit IS NOT DISTINCT FROM u.key
+     LEFT JOIN stages s ON s.id = d.stage_id
+     GROUP BY u.key, u.name, u.position
+     HAVING u.key IS NOT NULL OR COUNT(d.id) > 0
+     ORDER BY u.position`,
+    [String(months)],
+  )
+}
+
+reportsRouter.get(
+  '/by-business-unit',
+  wrap(async (req, res) => {
+    const months = Math.max(1, Math.min(60, Math.floor(Number(req.query.months)) || 12))
+    res.json({ months, items: await valueByBusinessUnit(months) })
   }),
 )

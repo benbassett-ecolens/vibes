@@ -6,6 +6,7 @@ import { useQuery } from '../hooks'
 import { useRefData } from '../refdata'
 import { ACTIVITY_ICON } from '../components/Timeline'
 import { Stat, useToast } from '../components/ui'
+import { BusinessUnitChart } from '../components/BusinessUnitChart'
 import type { Activity, AuditEntry, Paged, ReportSummary } from '../../shared/types'
 
 export function Dashboard() {
@@ -45,6 +46,7 @@ export function Dashboard() {
           <Stat label="Avg deal size" value={money(s?.avg_deal_size)} sub={s?.avg_cycle_days ? `${Math.round(s.avg_cycle_days)}-day avg cycle` : 'no closed deals yet'} />
           <Stat label="My open tasks" value={myTasks.data?.total ?? '…'} sub={overdue.data ? <span className={overdue.data.total ? 'error' : ''}>{overdue.data.total} overdue</span> : '…'} />
         </div>
+        <BusinessUnitChart />
         <div className="grid c2">
           <div className="card">
             <div className="card-h"><h2>My next steps</h2><Link to="/activities" className="small right">All tasks →</Link></div>

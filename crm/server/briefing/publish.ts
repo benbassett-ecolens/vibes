@@ -69,7 +69,7 @@ function cell(v: unknown): string | number | null {
 /** Everything the briefing gets. Exported so a test can check the shape without Google. */
 export async function buildTabs(now = new Date()): Promise<Tab[]> {
   const today = isoDate(now)
-  const dealCols = ['title', 'company', 'stage', 'status', 'owner', 'amount', 'mrr', 'contract_value', 'expected_close_date', 'next_activity_at', 'days_in_stage', 'last_activity_at', 'products', 'business_unit', 'business_units', 'deal_type', 'lead_source', 'ecosystems']
+  const dealCols = ['title', 'company', 'stage', 'status', 'owner', 'amount', 'mrr', 'contract_value', 'expected_close_date', 'next_activity_at', 'days_in_stage', 'last_activity_at', 'products', 'business_unit', 'deal_type', 'lead_source', 'ecosystems']
   const open = await reportTab('Open deals', { object: 'deals', filters: [{ field: 'status', op: 'eq', value: 'open' }], columns: dealCols, sort: { field: 'amount', dir: 'desc' } }, '/deals')
   // Attention flags for open deals, in one pass so the briefing can call out what needs a nudge.
   const flagRows = await query<{ id: string; flags: string[] }>(

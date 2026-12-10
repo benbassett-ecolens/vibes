@@ -147,9 +147,8 @@ function buildFilters(q: Record<string, unknown>): { where: string[]; params: un
   }
   if (typeof q.deal_type === 'string' && ['new_business', 'renewal', 'upsell'].includes(q.deal_type)) add('d.deal_type = ?', q.deal_type)
   if (typeof q.business_unit === 'string' && q.business_unit) {
-    // Primary unit, or any product line in that unit.
-    params.push(q.business_unit)
-    where.push(`(d.business_unit = $${params.length} OR EXISTS (SELECT 1 FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id WHERE dpb.deal_id = d.id AND pb.business_unit = $${params.length}))`)
+    // The deal's own unit decides (it starts from the first mapped product and can be changed by hand).
+    add('d.business_unit = ?', q.business_unit)
   }
   if (typeof q.age === 'string' && q.age in AGE_SQL) where.push(AGE_SQL[q.age])
   if (typeof q.product_id === 'string' && q.product_id) add('EXISTS (SELECT 1 FROM deal_products dp WHERE dp.deal_id = d.id AND dp.product_id = ?)', q.product_id)
@@ -323,9 +322,9 @@ export async function createRenewal(client: pg.PoolClient, dealId: string, actor
   const expected = renewalClose.toISOString().slice(0, 10)
   const title = d.title.replace(/\s*[–-]\s*Renewal( \d+)?$/i, '')
   const r = (await one<Deal>(
-    `INSERT INTO deals (title, pipeline_id, stage_id, amount, currency, company_id, contact_id, owner_id, expected_close_date, lead_source, deal_type, contract_months, renewal_of_deal_id, description, created_by, position, amount_from_products)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Renewal', 'renewal', $10, $11, $12, $13, (SELECT COALESCE(MAX(position), 0) + 1 FROM deals WHERE stage_id = $3), $14) RETURNING *`,
-    [`${title} – Renewal`, d.pipeline_id, firstOpen.id, d.amount, d.currency, d.company_id, d.contact_id, d.owner_id, expected, d.contract_months, d.id, `Auto-created renewal of "${d.title}" (${d.contract_months}-month contract starting ${startDate.toISOString().slice(0, 10)}, ending ${expected}).`, actorId ?? d.owner_id, d.amount_from_products],
+    `INSERT INTO deals (title, pipeline_id, stage_id, amount, currency, company_id, contact_id, owner_id, expected_close_date, lead_source, deal_type, contract_months, renewal_of_deal_id, description, created_by, position, amount_from_products, business_unit)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Renewal', 'renewal', $10, $11, $12, $13, (SELECT COALESCE(MAX(position), 0) + 1 FROM deals WHERE stage_id = $3), $14, $15) RETURNING *`,
+    [`${title} – Renewal`, d.pipeline_id, firstOpen.id, d.amount, d.currency, d.company_id, d.contact_id, d.owner_id, expected, d.contract_months, d.id, `Auto-created renewal of "${d.title}" (${d.contract_months}-month contract starting ${startDate.toISOString().slice(0, 10)}, ending ${expected}).`, actorId ?? d.owner_id, d.amount_from_products, d.business_unit],
     client,
   ))!
   await query(

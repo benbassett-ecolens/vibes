@@ -65,4 +65,18 @@ describe.skipIf(!HAS_DB)('POST /api/deals (db)', async () => {
     expect(r.status, JSON.stringify(r.body)).toBe(201)
     expect(r.body.business_unit).toBe('econet')
   })
+
+  it('copies the business unit onto an auto-created renewal', async () => {
+    const r = await create({ business_unit: 'econet' })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    await query('UPDATE deals SET contract_months = 12, contract_start_date = CURRENT_DATE, closed_at = now() WHERE id = $1', [r.body.id])
+    const { createRenewal } = await import('./deals.js')
+    const client = await pool.connect()
+    let renewalId: string | null = null
+    try { renewalId = await createRenewal(client, r.body.id, null) } finally { client.release() }
+    expect(renewalId).toBeTruthy()
+    if (renewalId) ids.push(renewalId)
+    const renewal = await one<{ business_unit: string | null }>('SELECT business_unit FROM deals WHERE id = $1', [renewalId])
+    expect(renewal?.business_unit).toBe('econet')
+  })
 })

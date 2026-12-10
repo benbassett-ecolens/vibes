@@ -63,7 +63,7 @@ const DEALS: ObjectDef = {
     f('contact', 'Main contact', 'text', `NULLIF(TRIM(CONCAT(ct.first_name, ' ', ct.last_name)), '')`, { groupable: false }),
     f('deal_type', 'Deal type', 'enum', 'd.deal_type', { options: ['new_business', 'renewal', 'upsell'] }),
     f('business_unit', 'Business unit', 'text', '(SELECT bu.name FROM business_units bu WHERE bu.key = d.business_unit)', { lookup: 'business_units' }),
-    f('business_units', 'Business units (all lines)', 'text', `(SELECT string_agg(DISTINCT bu.name, ', ') FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id JOIN business_units bu ON bu.key = pb.business_unit WHERE dpb.deal_id = d.id)`),
+    f('business_units', 'Product business units (from lines)', 'text', `(SELECT string_agg(DISTINCT bu.name, ', ') FROM deal_products dpb JOIN products pb ON pb.id = dpb.product_id JOIN business_units bu ON bu.key = pb.business_unit WHERE dpb.deal_id = d.id)`),
     f('lead_source', 'Lead source', 'text', 'd.lead_source'),
     f('products', 'Products', 'text', `(SELECT string_agg(pr.name, ', ' ORDER BY dp.position) FROM deal_products dp JOIN products pr ON pr.id = dp.product_id WHERE dp.deal_id = d.id)`, { lookup: 'products' }),
     f('amount', 'First-year value', 'money', 'd.amount'),
