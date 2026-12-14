@@ -448,3 +448,7 @@ a.stat-link:hover .stat-go { color: var(--brand-2); }
 .table-wrap::-webkit-scrollbar { height: 12px; }
 .table-wrap::-webkit-scrollbar-track { background: var(--surface-2); }
 .table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 2px solid var(--surface-2); }
+
+.ecosystem-picker .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ecosystem-picker .chip { font-size: 13px; padding: 5px 12px; }
+.ecosystem-picker .chip:hover { border-color: var(--brand); }

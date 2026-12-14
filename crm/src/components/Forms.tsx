@@ -235,6 +235,42 @@ export function ContactForm({ initial, onClose, onSaved, defaults }: { initial?:
   )
 }
 
+export const STANDARD_ECOSYSTEMS = ['Microsoft', 'Acumatica', 'NetSuite', 'Sage', 'SAP-B1', 'Other']
+
+/** Toggle chips for the standard ecosystems, plus a box to add one that is not on the list. */
+export function EcosystemPicker({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+  const [custom, setCustom] = useState('')
+  const options = [...STANDARD_ECOSYSTEMS, ...value.filter((v) => !STANDARD_ECOSYSTEMS.includes(v))]
+  const toggle = (name: string) => onChange(value.includes(name) ? value.filter((v) => v !== name) : [...value, name])
+  const addCustom = () => {
+    const name = custom.trim()
+    if (!name) return
+    const existing = options.find((o) => o.toLowerCase() === name.toLowerCase())
+    if (!existing) onChange([...value, name])
+    else if (!value.includes(existing)) onChange([...value, existing])
+    setCustom('')
+  }
+  return (
+    <div className="ecosystem-picker">
+      <div className="chips">
+        {options.map((name) => {
+          const on = value.includes(name)
+          const isCustom = !STANDARD_ECOSYSTEMS.includes(name)
+          return (
+            <button type="button" key={name} className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggle(name)} title={on ? `Remove ${name}` : `Add ${name}`}>
+              {on ? '✓ ' : ''}{name}{isCustom && on ? ' ×' : ''}
+            </button>
+          )
+        })}
+      </div>
+      <div className="row" style={{ marginTop: 6 }}>
+        <input className="input" style={{ maxWidth: 220 }} placeholder="Add another ecosystem" value={custom} onChange={(e) => setCustom(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom() } }} />
+        <button type="button" className="btn sm" onClick={addCustom} disabled={!custom.trim()}>Add</button>
+      </div>
+    </div>
+  )
+}
+
 export function CompanyForm({ initial, kind, onClose, onSaved }: { initial?: Company; kind?: CompanyKind; onClose: () => void; onSaved: (c: Company) => void }) {
   const recordKind: CompanyKind = initial?.kind ?? kind ?? 'company'
   const label = COMPANY_KIND_LABEL[recordKind].one
@@ -249,7 +285,7 @@ export function CompanyForm({ initial, kind, onClose, onSaved }: { initial?: Com
     address: initial?.address ?? '',
     owner_id: initial?.owner_id ?? user?.id ?? null,
     notes: initial?.notes ?? '',
-    ecosystems: (initial?.ecosystems ?? []).join(', '),
+    ecosystems: (initial?.ecosystems ?? []) as string[],
     partner_type: initial?.partner_type ?? (kind && kind !== 'company' ? kind.toUpperCase() : ''),
   })
   const [busy, setBusy] = useState(false)
@@ -260,7 +296,7 @@ export function CompanyForm({ initial, kind, onClose, onSaved }: { initial?: Com
     setBusy(true)
     setError(null)
     try {
-      const body = { name: form.name, domain: form.domain || null, website: form.website || null, industry: form.industry || null, phone: form.phone || null, address: form.address || null, owner_id: form.owner_id, notes: form.notes || null, ecosystems: form.ecosystems.split(',').map((x) => x.trim()).filter(Boolean), partner_type: form.partner_type || null, kind: recordKind }
+      const body = { name: form.name, domain: form.domain || null, website: form.website || null, industry: form.industry || null, phone: form.phone || null, address: form.address || null, owner_id: form.owner_id, notes: form.notes || null, ecosystems: form.ecosystems, partner_type: form.partner_type || null, kind: recordKind }
       const c = initial ? await api.patch<Company>(`/api/companies/${initial.id}`, body) : await api.post<Company>('/api/companies', body)
       toast(initial ? `${label[0].toUpperCase()}${label.slice(1)} updated` : `${label[0].toUpperCase()}${label.slice(1)} created`)
       onSaved(c)
@@ -280,7 +316,7 @@ export function CompanyForm({ initial, kind, onClose, onSaved }: { initial?: Com
           <Field label="Industry"><input className="input" value={form.industry} onChange={(e) => set({ industry: e.target.value })} /></Field>
           <Field label="Phone"><input className="input" value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
           <Field label="Address" span2><input className="input" value={form.address} onChange={(e) => set({ address: e.target.value })} /></Field>
-          <Field label="Ecosystems (comma-separated)"><input className="input" list="ecosystem-options" placeholder="Microsoft, Acumatica, NetSuite" value={form.ecosystems} onChange={(e) => set({ ecosystems: e.target.value })} /><datalist id="ecosystem-options"><option value="Microsoft" /><option value="Acumatica" /><option value="NetSuite" /><option value="Sage" /><option value="SAP-B1" /><option value="Other" /></datalist></Field>
+          <Field label="Ecosystems" span2><EcosystemPicker value={form.ecosystems} onChange={(ecosystems) => set({ ecosystems })} /></Field>
           <Field label="Partner type">
             <select className="select" value={form.partner_type} onChange={(e) => set({ partner_type: e.target.value })}>
               <option value="">—</option><option value="ISV">ISV</option><option value="VAR">VAR</option><option value="ISV, VAR">ISV, VAR</option><option value="ERP">ERP publisher</option><option value="Other">Other</option>
