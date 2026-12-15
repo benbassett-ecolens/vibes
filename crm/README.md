@@ -274,6 +274,17 @@ an ecolens.io account; they see and edit every deal, contact and company. Admins
 Settings → Users. `ADMIN_EMAILS` only seeds the role the first time an address signs in; after that
 the Settings page is the source of truth.
 
+## Contact review & deletion
+
+Anyone can press **⚑ Flag for review** on a contact (duplicate, left the company, wrong person,
+junk…) with an optional note. The contact is unchanged, shows a *review requested* badge on its
+page and a ⚑ in the contacts list, and lands in **Settings → Contact review**, an admin-only
+queue (oldest first) that shows who flagged it, the note, and how many deals and activities hang
+off it. Admins choose **Keep** (clears the flag), **Archive** (archives and clears), or **Delete**.
+Admins can also Keep or Delete straight from the contact page. Delete is permanent and only admins
+can do it: the row goes away, its deals and activities stay and lose the link, and the audit log
+keeps a snapshot (name, email, phone, title, company, note) with the unlinked counts. Migration 027.
+
 ## Business units
 
 Business units are an admin-managed list in **Settings → Business units**: rename in place,
@@ -536,6 +547,7 @@ POST/PATCH/DELETE /api/pipelines/:id/stages[/:stageId]   POST .../stages/reorder
 GET/POST/DELETE /api/lost-reasons
 GET/POST /api/companies   GET/PATCH /api/companies/:id   POST /api/companies/:id/archive[?restore=true]
 GET/POST /api/contacts    GET/PATCH /api/contacts/:id    POST /api/contacts/:id/archive
+POST /api/contacts/:id/review (flag)    DELETE /api/contacts/:id/review (admin: keep)    DELETE /api/contacts/:id (admin)    GET /api/contacts/review-queue (admin)
 GET/POST /api/deals       GET /api/deals/board?pipeline_id=…   GET/PATCH/DELETE /api/deals/:id
    list filters: q, owner_id, stage_id, status, deal_type, flag=close_overdue|activity_overdue|no_next_step|rotting
 POST /api/deals/:id/move {stage_id, position, lost_reason, contract_months, contract_start_date}     GET /api/deals/:id/timeline

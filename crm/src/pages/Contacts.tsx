@@ -19,7 +19,7 @@ export function ContactsPage() {
   useEffect(() => setOffset(0), [dq, owner, sort, dir])
   const { data, loading } = useQuery(() => api.get<Paged<Contact>>(`/api/contacts${qs({ q: dq, owner_id: owner, sort, dir, limit: 50, offset })}`), [dq, owner, sort, dir, offset])
   const columns: Column<Contact>[] = [
-    { key: 'name', label: 'Name', sortable: true, render: (c) => <span className="row"><Avatar name={`${c.first_name} ${c.last_name}`} /> <strong>{c.first_name} {c.last_name}</strong></span> },
+    { key: 'name', label: 'Name', sortable: true, render: (c) => <span className="row"><Avatar name={`${c.first_name} ${c.last_name}`} /> <strong>{c.first_name} {c.last_name}</strong>{c.review_requested_at && <span className="badge warn" title={c.review_note ?? 'Flagged for admin review'}>⚑</span>}</span> },
     { key: 'title', label: 'Title', sortable: true, render: (c) => c.title ?? <span className="muted">—</span> },
     { key: 'company', label: 'Company', sortable: true, render: (c) => c.company_name ?? <span className="muted">—</span> },
     { key: 'email', label: 'Email', sortable: true, render: (c) => (c.email ? <a href={`mailto:${c.email}`} onClick={(e) => e.stopPropagation()}>{c.email}</a> : <span className="muted">—</span>) },

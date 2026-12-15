@@ -4,7 +4,8 @@ import { useAuth } from '../auth'
 import { fmtDateTime } from '../format'
 import { useRefData } from '../refdata'
 import { Avatar, ConfirmButton, Field, Modal, useToast } from '../components/ui'
-import type { Pipeline, Product, Stage, User } from '../../shared/types'
+import type { Contact, Pipeline, Product, Stage, User } from '../../shared/types'
+import { Link } from 'react-router-dom'
 import { BriefingCard, GoogleCard, LogInbox, SlackCard } from '../components/Integrations'
 import { ImportCard } from '../components/ImportCard'
 import { LinkCard } from '../components/LinkCard'
@@ -290,6 +291,45 @@ function DangerZone() {
   )
 }
 
+/** Admin queue of contacts that users flagged: keep (clear the flag), archive, or delete. */
+function ContactReviewCard() {
+  const toast = useToast()
+  const queue = useQuery(() => api.get<{ items: Contact[] }>('/api/contacts/review-queue'), [])
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    try { await fn(); toast(msg); queue.refresh() } catch (e) { toast((e as Error).message, 'error') }
+  }
+  const items = queue.data?.items ?? []
+  return (
+    <div className="card" id="contact-review">
+      <div className="card-h"><h2>Contact review {items.length > 0 && <span className="badge warn">{items.length}</span>}</h2><span className="muted small">Contacts anyone flagged with “Flag for review”. Keep clears the flag; Delete is permanent and unlinks the contact from its deals and activities.</span></div>
+      <div className="card-b">
+        {queue.loading && !queue.data ? <div className="muted">Loading…</div> : items.length === 0 ? <div className="muted">Nothing waiting. Users can flag a contact from its page.</div> : (
+          <table className="table">
+            <thead><tr><th>Contact</th><th>Company</th><th>Flagged</th><th>Note</th><th className="num">Deals</th><th className="num">Activities</th><th /></tr></thead>
+            <tbody>
+              {items.map((c) => (
+                <tr key={c.id}>
+                  <td><Link to={`/contacts/${c.id}`}><strong>{c.first_name} {c.last_name}</strong></Link>{c.archived_at && <span className="badge warn" style={{ marginLeft: 6 }}>archived</span>}<div className="small muted">{c.email ?? ''}</div></td>
+                  <td>{c.company_name ?? <span className="muted">—</span>}</td>
+                  <td className="small">{c.review_requested_by_name ?? 'someone'}<div className="muted">{fmtDateTime(c.review_requested_at!)}</div></td>
+                  <td className="small">{c.review_note ?? <span className="muted">—</span>}</td>
+                  <td className="num">{c.deal_count ?? 0}</td>
+                  <td className="num">{c.activity_count ?? 0}</td>
+                  <td className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                    <ConfirmButton className="btn sm" label="Keep" confirmLabel="Clear flag?" onConfirm={() => act(() => api.delete(`/api/contacts/${c.id}/review`), 'Kept')} />
+                    {!c.archived_at && <ConfirmButton className="btn sm" label="Archive" confirmLabel="Archive & clear?" onConfirm={() => act(async () => { await api.post(`/api/contacts/${c.id}/archive`); await api.delete(`/api/contacts/${c.id}/review`) }, 'Archived')} />}
+                    <ConfirmButton className="btn sm danger" label="Delete" confirmLabel={`Delete for good? Unlinks ${c.deal_count ?? 0} deals / ${c.activity_count ?? 0} activities.`} onConfirm={() => act(() => api.delete(`/api/contacts/${c.id}`), 'Deleted')} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function SettingsPage() {
   const { user } = useAuth()
   const { pipelines, users, lostReasons, refresh } = useRefData()
@@ -332,6 +372,7 @@ export function SettingsPage() {
         </div>
 
         <ProductsCard isAdmin={isAdmin} />
+        {isAdmin && <ContactReviewCard />}
         {isAdmin && <ImportCard />}
         {isAdmin && <LinkCard />}
 

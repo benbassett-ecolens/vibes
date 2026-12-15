@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { audit, diff } from '../audit.js'
 import { one, pool, query, withTransaction } from '../db.js'
 import { badRequest, notFound, parse, parsePaging, parseSort, wrap } from '../http.js'
+import { requireAdmin } from '../auth.js'
 import type { Contact } from '../../shared/types.js'
 import { autoCompanyForEmail, propagateLink, suggestCompaniesForEmail } from './linker.js'
 
@@ -56,8 +57,10 @@ const LIST_SELECT = `
   SELECT ct.*, co.name AS company_name, o.name AS owner_name,
     NULLIF(TRIM(CONCAT(m.first_name, ' ', m.last_name)), '') AS reports_to_name,
     (SELECT COUNT(*)::int FROM contacts r WHERE r.reports_to_id = ct.id AND r.archived_at IS NULL) AS report_count,
-    (SELECT MAX(a.created_at) FROM activities a WHERE a.contact_id = ct.id) AS last_activity_at
+    (SELECT MAX(a.created_at) FROM activities a WHERE a.contact_id = ct.id) AS last_activity_at,
+    rb.name AS review_requested_by_name
   FROM contacts ct
+  LEFT JOIN users rb ON rb.id = ct.review_requested_by
   LEFT JOIN companies co ON co.id = ct.company_id
   LEFT JOIN contacts m ON m.id = ct.reports_to_id
   LEFT JOIN users o ON o.id = ct.owner_id`
@@ -100,6 +103,19 @@ contactsRouter.get(
     }
     const s = await suggestCompaniesForEmail(email)
     res.json({ items: s.map((x) => ({ company_id: x.company.id, company_name: x.company.name, score: x.score, reason: x.reason })) })
+  }),
+)
+
+/** Admin review queue: contacts someone flagged, oldest first, with what hangs off them. */
+contactsRouter.get(
+  '/review-queue',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const { rows } = await pool.query<Contact>(`${LIST_SELECT.replace('FROM contacts ct', `,
+    (SELECT COUNT(*)::int FROM deals d WHERE d.contact_id = ct.id AND d.archived_at IS NULL) AS deal_count,
+    (SELECT COUNT(*)::int FROM activities a WHERE a.contact_id = ct.id) AS activity_count
+  FROM contacts ct`)} WHERE ct.review_requested_at IS NOT NULL ORDER BY ct.review_requested_at ASC`)
+    res.json({ items: rows })
   }),
 )
 
@@ -170,5 +186,58 @@ contactsRouter.post(
       audit(client, { entityType: 'contact', entityId: c.id, action: restore ? 'restore' : 'archive', actorId: req.user.id, summary: `${restore ? 'Restored' : 'Archived'} ${c.first_name} ${c.last_name}`.trim() }),
     )
     res.json(c)
+  }),
+)
+
+/** Any user: ask an admin to look at this contact (duplicate, gone, junk). */
+contactsRouter.post(
+  '/:id/review',
+  wrap(async (req, res) => {
+    const body = parse(z.object({ note: z.string().trim().max(500).nullable().optional() }), req.body ?? {})
+    const c = await one<Contact>('UPDATE contacts SET review_requested_at = now(), review_requested_by = $2, review_note = $3 WHERE id = $1 RETURNING *', [req.params.id, req.user.id, body.note ?? null])
+    if (!c) throw notFound('Contact')
+    await withTransaction((client) =>
+      audit(client, { entityType: 'contact', entityId: c.id, action: 'update', actorId: req.user.id, changes: { review: { from: null, to: body.note ?? 'requested' } }, summary: `Flagged for admin review${body.note ? `: ${body.note}` : ''}` }),
+    )
+    res.json(c)
+  }),
+)
+
+/** Admin: take the contact off the review queue without changing it. */
+contactsRouter.delete(
+  '/:id/review',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const c = await one<Contact>('UPDATE contacts SET review_requested_at = NULL, review_requested_by = NULL, review_note = NULL WHERE id = $1 RETURNING *', [req.params.id])
+    if (!c) throw notFound('Contact')
+    await withTransaction((client) =>
+      audit(client, { entityType: 'contact', entityId: c.id, action: 'update', actorId: req.user.id, changes: { review: { from: 'requested', to: null } }, summary: 'Review cleared: keeping the contact' }),
+    )
+    res.json(c)
+  }),
+)
+
+/** Admin: delete a contact for good. Deals and activities keep their rows and lose the link. */
+contactsRouter.delete(
+  '/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const c = await withTransaction(async (client) => {
+      const c = (await client.query<Contact>('SELECT * FROM contacts WHERE id = $1', [req.params.id])).rows[0]
+      if (!c) throw notFound('Contact')
+      const deals = (await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM deals WHERE contact_id = $1', [c.id])).rows[0].n
+      const activities = (await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM activities WHERE contact_id = $1', [c.id])).rows[0].n
+      await client.query('DELETE FROM contacts WHERE id = $1', [c.id])
+      await audit(client, {
+        entityType: 'contact',
+        entityId: c.id,
+        action: 'delete',
+        actorId: req.user.id,
+        changes: { first_name: c.first_name, last_name: c.last_name, email: c.email, phone: c.phone, title: c.title, company_id: c.company_id, review_note: c.review_note, unlinked_deals: deals, unlinked_activities: activities },
+        summary: `Deleted contact ${c.first_name} ${c.last_name}`.trim() + (deals || activities ? ` (unlinked ${deals} deals, ${activities} activities)` : ''),
+      })
+      return c
+    })
+    res.json({ ok: true, id: c.id })
   }),
 )

@@ -90,6 +90,12 @@ export interface Contact {
   report_count?: number
   department: string | null
   influence: ContactInfluence | null
+  review_requested_at: string | null
+  review_requested_by: string | null
+  review_note: string | null
+  review_requested_by_name?: string | null
+  deal_count?: number
+  activity_count?: number
 }
 
 export type ContactInfluence = 'decision_maker' | 'champion' | 'influencer' | 'blocker' | 'user'
