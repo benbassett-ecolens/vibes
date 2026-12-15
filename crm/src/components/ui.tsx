@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { initials } from '../format'
 
@@ -181,6 +181,37 @@ export function Field({ label, children, span2 }: { label: string; children: Rea
 }
 
 /** A stat tile. With `to` it becomes a link that opens the report behind the number. */
+/** Dropdown with checkboxes. `value` holds the selected ids; empty means "any". */
+export function MultiSelect({ options, value, onChange, placeholder, title, labelFor }: { options: { id: string; label: string }[]; value: string[]; onChange: (next: string[]) => void; placeholder: string; title?: string; labelFor?: (n: number) => string }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDoc); document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  const selected = options.filter((o) => value.includes(o.id))
+  const label = selected.length === 0 ? placeholder : selected.length === 1 ? selected[0].label : labelFor ? labelFor(selected.length) : `${selected.length} selected`
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id])
+  return (
+    <div className={`multi-select${open ? ' open' : ''}`} ref={ref}>
+      <button type="button" className={`select multi-select-btn${selected.length ? ' active' : ''}`} title={title} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</button>
+      {open && (
+        <div className="multi-select-menu" role="listbox" aria-multiselectable="true">
+          {options.map((o) => (
+            <label key={o.id} className="multi-select-item" role="option" aria-selected={value.includes(o.id)}>
+              <input type="checkbox" checked={value.includes(o.id)} onChange={() => toggle(o.id)} /> {o.label}
+            </label>
+          ))}
+          {selected.length > 0 && <button type="button" className="btn sm ghost multi-select-clear" onClick={() => { onChange([]); setOpen(false) }}>Clear</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function Stat({ label, value, sub, to }: { label: string; value: ReactNode; sub?: ReactNode; to?: string }) {
   const body = (
     <>

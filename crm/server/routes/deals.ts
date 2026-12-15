@@ -131,28 +131,34 @@ function buildFilters(q: Record<string, unknown>): { where: string[]; params: un
     params.push(v)
     where.push(sql.replace('?', `$${params.length}`))
   }
+  // Every categorical filter accepts a comma-separated list (the toolbar multi-selects); one value still works.
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const list = (v: unknown, ok: (x: string) => boolean = () => true) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter((x) => x && ok(x)) : [])
+  const addIn = (col: string, values: string[], cast = 'text') => {
+    if (values.length === 1) add(`${col} = ?`, values[0])
+    else if (values.length > 1) add(`${col} = ANY(?::${cast}[])`, values)
+  }
   if (typeof q.pipeline_id === 'string' && q.pipeline_id) add('d.pipeline_id = ?', q.pipeline_id)
-  if (typeof q.stage_id === 'string' && q.stage_id) add('d.stage_id = ?', q.stage_id)
-  if (typeof q.owner_id === 'string' && q.owner_id) add('d.owner_id = ?', q.owner_id)
+  addIn('d.stage_id', list(q.stage_id, (x) => UUID.test(x)), 'uuid')
+  addIn('d.owner_id', list(q.owner_id, (x) => UUID.test(x)), 'uuid')
   if (typeof q.company_id === 'string' && q.company_id) add('d.company_id = ?', q.company_id)
   if (typeof q.contact_id === 'string' && q.contact_id) add('d.contact_id = ?', q.contact_id)
-  if (typeof q.status === 'string' && ['open', 'won', 'lost'].includes(q.status)) add('s.kind = ?', q.status)
+  addIn('s.kind', list(q.status, (x) => ['open', 'won', 'lost'].includes(x)))
   if (typeof q.q === 'string' && q.q.trim()) {
     params.push(`%${q.q.trim()}%`)
     where.push(`(d.title ILIKE $${params.length} OR co.name ILIKE $${params.length} OR ct.first_name ILIKE $${params.length} OR ct.last_name ILIKE $${params.length})`)
   }
-  if (typeof q.flag === 'string' && q.flag) {
-    const f = FLAG_SQL[q.flag]
-    if (f) where.push(f)
-  }
-  if (typeof q.deal_type === 'string' && ['new_business', 'renewal', 'upsell'].includes(q.deal_type)) add('d.deal_type = ?', q.deal_type)
-  if (typeof q.business_unit === 'string' && q.business_unit) {
-    // The deal's own unit decides (it starts from the first mapped product and can be changed by hand).
-    add('d.business_unit = ?', q.business_unit)
-  }
-  if (typeof q.age === 'string' && q.age in AGE_SQL) where.push(AGE_SQL[q.age])
-  if (typeof q.product_id === 'string' && q.product_id) add('EXISTS (SELECT 1 FROM deal_products dp WHERE dp.deal_id = d.id AND dp.product_id = ?)', q.product_id)
-  if (typeof q.ecosystem === 'string' && q.ecosystem) add('EXISTS (SELECT 1 FROM unnest(co.ecosystems) e WHERE lower(e) = lower(?))', q.ecosystem)
+  const flagSql = list(q.flag).map((f) => FLAG_SQL[f]).filter(Boolean)
+  if (flagSql.length) where.push(`(${flagSql.join(' OR ')})`)
+  addIn('d.deal_type', list(q.deal_type, (x) => ['new_business', 'renewal', 'upsell'].includes(x)))
+  // The deal's own unit decides (it starts from the first mapped product and can be changed by hand).
+  addIn('d.business_unit', list(q.business_unit))
+  const ageSql = list(q.age).map((a) => AGE_SQL[a]).filter(Boolean)
+  if (ageSql.length) where.push(`(${ageSql.join(' OR ')})`)
+  const productIds = list(q.product_id, (x) => UUID.test(x))
+  if (productIds.length) add('EXISTS (SELECT 1 FROM deal_products dp WHERE dp.deal_id = d.id AND dp.product_id = ANY(?::uuid[]))', productIds)
+  const ecos = list(q.ecosystem).map((e) => e.toLowerCase())
+  if (ecos.length) add('EXISTS (SELECT 1 FROM unnest(co.ecosystems) e WHERE lower(e) = ANY(?::text[]))', ecos)
   if (typeof q.close_from === 'string' && q.close_from) add('d.expected_close_date >= ?', q.close_from)
   if (typeof q.close_to === 'string' && q.close_to) add('d.expected_close_date <= ?', q.close_to)
   // Generic date range on a chosen date column (the Deals toolbar).

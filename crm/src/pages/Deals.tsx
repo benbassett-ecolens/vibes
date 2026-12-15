@@ -6,8 +6,7 @@ import { compactMoney, daysBetween, fmtDate, isRotting, money, relative } from '
 import { useDebounced, useLocalStorage, useQuery } from '../hooks'
 import { useRefData } from '../refdata'
 import { DealForm } from '../components/Forms'
-import { OwnerSelect } from '../components/Pickers'
-import { Avatar, Modal, Pager, SortableTable, useSort, useToast, type Column } from '../components/ui'
+import { Avatar, Modal, MultiSelect, Pager, SortableTable, useSort, useToast, type Column } from '../components/ui'
 import type { ActivityType, Deal, DealFlag, Paged, Product, Stage } from '../../shared/types'
 import { ACTIVITY_ICON } from '../components/Timeline'
 import { DEAL_TYPES, DEAL_TYPE_LABEL } from '../../shared/pricing'
@@ -305,7 +304,7 @@ function DealList({ pipelineId, filters, order }: { pipelineId: string; filters:
 // ---------- Page ----------
 
 export function DealsPage() {
-  const { pipelines, loaded, businessUnits } = useRefData()
+  const { pipelines, loaded, businessUnits, users } = useRefData()
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const [view, setView] = useLocalStorage<'board' | 'list'>('crm.deals.view', 'board')
@@ -330,6 +329,12 @@ export function DealsPage() {
   const products = useQuery(() => api.get<{ items: Product[] }>('/api/products?all=true'), [])
   const ecosystems = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/companies/ecosystems'), [])
   const activeFilters = [owner, flag, dealType, businessUnit, stageId, age, productId, ecosystem, dateFrom || dateTo].filter(Boolean).length
+  // Multi-select filters live in the URL as comma-separated lists; the API accepts the same shape.
+  const sel = useMemo(() => {
+    const split = (v: string) => v.split(',').filter(Boolean)
+    return { owner: split(owner), flag: split(flag), type: split(dealType), bu: split(businessUnit), stage: split(stageId), age: split(age), product: split(productId), ecosystem: split(ecosystem), status: split(status) }
+  }, [owner, flag, dealType, businessUnit, stageId, age, productId, ecosystem, status])
+  const setList = (k: string, v: string[]) => setParam(k, v.join(','))
   const setParam = (k: string, v: string) => {
     const next = new URLSearchParams(params)
     if (v) next.set(k, v)
@@ -359,42 +364,18 @@ export function DealsPage() {
             </select>
           )}
           <input className="input search" placeholder="Search deals, companies, contacts…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <OwnerSelect value={owner || null} onChange={(id) => setParam('owner', id ?? '')} allowAll />
-          <button className={`btn sm ${owner === user?.id ? 'primary' : ''}`} onClick={() => setParam('owner', owner === user?.id ? '' : user?.id ?? '')}>My deals</button>
-          <select className="select" value={flag} onChange={(e) => setParam('flag', e.target.value)} title="Attention flags">
-            <option value="">All deals</option>
-            {(Object.keys(FLAG_LABEL) as DealFlag[]).map((f) => <option key={f} value={f}>⚑ {FLAG_LABEL[f]}</option>)}
-          </select>
-          <select className="select" value={dealType} onChange={(e) => setParam('type', e.target.value)}>
-            <option value="">All types</option>
-            {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_LABEL[t]}</option>)}
-          </select>
-          <select className="select" value={businessUnit} onChange={(e) => setParam('bu', e.target.value)} title="Business unit">
-            <option value="">Any business unit</option>
-            {businessUnits.map((u) => <option key={u.key} value={u.key}>{u.name}</option>)}
-          </select>
+          <MultiSelect options={users.filter((u) => u.is_active || sel.owner.includes(u.id)).map((u) => ({ id: u.id, label: u.name }))} value={sel.owner} onChange={(v) => setList('owner', v)} placeholder="All owners" title="Owner (pick one or more)" labelFor={(n) => `${n} owners`} />
+          <button className={`btn sm ${user && sel.owner.includes(user.id) ? 'primary' : ''}`} onClick={() => user && setList('owner', sel.owner.includes(user.id) ? sel.owner.filter((x) => x !== user.id) : [...sel.owner, user.id])}>My deals</button>
+          <MultiSelect options={(Object.keys(FLAG_LABEL) as DealFlag[]).map((f) => ({ id: f, label: `⚑ ${FLAG_LABEL[f]}` }))} value={sel.flag} onChange={(v) => setList('flag', v)} placeholder="All deals" title="Attention flags (any of the picked)" labelFor={(n) => `${n} flags`} />
+          <MultiSelect options={DEAL_TYPES.map((t) => ({ id: t, label: DEAL_TYPE_LABEL[t] }))} value={sel.type} onChange={(v) => setList('type', v)} placeholder="All types" title="Deal type" labelFor={(n) => `${n} types`} />
+          <MultiSelect options={businessUnits.map((u) => ({ id: u.key, label: u.name }))} value={sel.bu} onChange={(v) => setList('bu', v)} placeholder="Any business unit" title="Business unit" labelFor={(n) => `${n} units`} />
           <select className="select" value={order} onChange={(e) => setParam('order', e.target.value === 'manual' ? '' : e.target.value)} title="Sort deals">
             {DEAL_ORDERS.map((o) => <option key={o} value={o}>{DEAL_ORDER_LABEL[o]}</option>)}
           </select>
-          <select className="select" value={stageId} onChange={(e) => setParam('stage', e.target.value)} title="Stage">
-            <option value="">Any stage</option>
-            {currentPipeline?.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
-          </select>
-          <select className="select" value={age} onChange={(e) => setParam('age', e.target.value)} title="Deal age (since created)">
-            <option value="">Any age</option>
-            <option value="lt7">Created &lt; 7 days ago</option>
-            <option value="7to30">7–30 days</option>
-            <option value="30to90">30–90 days</option>
-            <option value="gt90">Older than 90 days</option>
-          </select>
-          <select className="select" value={productId} onChange={(e) => setParam('product', e.target.value)} title="Has product">
-            <option value="">Any product</option>
-            {(products.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <select className="select" value={ecosystem} onChange={(e) => setParam('ecosystem', e.target.value)} title="Company ecosystem">
-            <option value="">Any ecosystem</option>
-            {(ecosystems.data?.items ?? []).map((e) => <option key={e.value} value={e.value}>{e.value} ({e.n})</option>)}
-          </select>
+          <MultiSelect options={(currentPipeline?.stages ?? []).map((st) => ({ id: st.id, label: st.name }))} value={sel.stage} onChange={(v) => setList('stage', v)} placeholder="Any stage" title="Stage (pick one or more)" labelFor={(n) => `${n} stages`} />
+          <MultiSelect options={[{ id: 'lt7', label: 'Created < 7 days ago' }, { id: '7to30', label: '7–30 days' }, { id: '30to90', label: '30–90 days' }, { id: 'gt90', label: 'Older than 90 days' }]} value={sel.age} onChange={(v) => setList('age', v)} placeholder="Any age" title="Deal age (since created)" labelFor={(n) => `${n} age bands`} />
+          <MultiSelect options={(products.data?.items ?? []).map((p) => ({ id: p.id, label: p.name }))} value={sel.product} onChange={(v) => setList('product', v)} placeholder="Any product" title="Has product (any of the picked)" labelFor={(n) => `${n} products`} />
+          <MultiSelect options={(ecosystems.data?.items ?? []).map((e) => ({ id: e.value, label: `${e.value} (${e.n})` }))} value={sel.ecosystem} onChange={(v) => setList('ecosystem', v)} placeholder="Any ecosystem" title="Company ecosystem" labelFor={(n) => `${n} ecosystems`} />
           <span className="row" style={{ gap: 4 }} title="Only deals whose chosen date falls in this range">
             <select className="select" value={dateField} onChange={(e) => setParam('date_field', e.target.value === 'created' ? '' : e.target.value)}>
               <option value="created">Created</option><option value="expected">Expected close</option><option value="closed">Closed</option><option value="stage">Entered stage</option><option value="last_activity">Last activity</option><option value="updated">Updated</option>
@@ -405,12 +386,7 @@ export function DealsPage() {
           </span>
           {activeFilters > 0 && <button className="btn sm ghost" onClick={() => setParams(new URLSearchParams(pipelineId ? { pipeline: pipelineId } : {}), { replace: true })}>Clear filters ({activeFilters})</button>}
           {view === 'list' && (
-            <select className="select" value={status} onChange={(e) => setParam('status', e.target.value)}>
-              <option value="">All statuses</option>
-              <option value="open">Open</option>
-              <option value="won">Won</option>
-              <option value="lost">Lost</option>
-            </select>
+            <MultiSelect options={[{ id: 'open', label: 'Open' }, { id: 'won', label: 'Won' }, { id: 'lost', label: 'Lost' }]} value={sel.status} onChange={(v) => setList('status', v)} placeholder="All statuses" title="Status" labelFor={(n) => `${n} statuses`} />
           )}
           <a className="btn sm right" href="/api/export/deals.csv" download>⤓ Export CSV</a>
         </div>
