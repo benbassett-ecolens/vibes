@@ -25,7 +25,7 @@ export function PartnersPage({ kind }: { kind: PartnerKind }) {
   const ecosystems = useQuery(() => api.get<{ items: Array<{ value: string; n: number }> }>('/api/companies/ecosystems'), [])
   const { data, loading, refresh } = useQuery(() => api.get<Paged<Company>>(`/api/companies${qs({ kind, q: dq, owner_id: owner, ecosystem, sort, dir, limit: 50, offset })}`), [kind, dq, owner, ecosystem, sort, dir, offset])
   const columns: Column<Company>[] = [
-    { key: 'name', label: L.one, sortable: true, render: (c) => <strong>{c.name}</strong> },
+    { key: 'name', label: L.one, sortable: true, render: (c) => <span className="row"><strong>{c.name}</strong>{c.econet_id && <span className={`badge ${c.econet_status?.startsWith('active') ? 'brand' : 'warn'}`} title={`In EcoNet: ${c.econet_status}${c.econet_kind === 'var' ? ` · ${c.econet_active_users ?? 0}${c.econet_licensed_users != null ? `/${c.econet_licensed_users}` : ''} seats` : ''}`}>EcoNet</span>}</span> },
     { key: 'ecosystems', label: 'Ecosystems', render: (c) => <span className="small">{c.ecosystems?.join(', ') || <span className="muted">—</span>}</span> },
     { key: 'domain', label: 'Website', render: (c) => c.website ?? c.domain ?? <span className="muted">—</span> },
     { key: 'contacts', label: 'Contacts', sortable: true, num: true, render: (c) => c.contact_count ?? 0 },

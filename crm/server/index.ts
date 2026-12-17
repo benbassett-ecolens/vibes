@@ -24,6 +24,7 @@ import { reportsRouter } from './routes/reports.js'
 import { exportsRouter } from './routes/exports.js'
 import { googleRouter, internalRouter } from './google/routes.js'
 import { briefingInternalRouter, briefingRouter } from './briefing/routes.js'
+import { econetInternalRouter, econetRouter } from './econet/routes.js'
 import { syncAll } from './google/sync.js'
 import { runMaintenance } from './maintenance.js'
 import { slackRouter, slackWebhookRouter } from './slack/routes.js'
@@ -68,6 +69,7 @@ export function createApp(): express.Express {
   app.use('/api/auth', authRouter)
   app.use('/api/internal', internalRouter) // shared-secret, for Cloud Scheduler
   app.use('/api/internal', briefingInternalRouter)
+  app.use('/api/internal', econetInternalRouter)
   app.use('/api/google', googleRouter) // handles its own auth (OAuth callback has no session header)
   app.use('/api/slack', slackRouter)
 
@@ -90,6 +92,7 @@ export function createApp(): express.Express {
   app.use('/api/activities', activitiesRouter)
   app.use('/api/attachments', requireAuth, attachmentsRouter)
   app.use('/api/briefing', briefingRouter)
+  app.use('/api/econet', econetRouter)
   app.use('/api/audit', auditRouter)
   app.use('/api/reports', reportsRouter)
   app.use('/api/export', exportsRouter)

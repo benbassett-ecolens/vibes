@@ -34,6 +34,12 @@ export const config = {
   briefingSheetId: env.BRIEFING_SHEET_ID ?? '',
   // Shown in Settings so an admin knows which account the sheet must be shared with.
   briefingServiceAccount: env.BRIEFING_SERVICE_ACCOUNT ?? '',
+  // EcoNet partner API (README "EcoNet"): the app's public address; empty = integration off.
+  econetUrl: (env.ECONET_URL ?? '').replace(/\/$/, ''),
+  // Audience for the Google ID token the CRM presents; EcoNet verifies against its APP_URL.
+  econetAudience: (env.ECONET_AUDIENCE ?? env.ECONET_URL ?? '').replace(/\/$/, ''),
+  // Local development only: a static bearer sent instead of an ID token (no metadata server).
+  econetDevToken: env.ECONET_DEV_TOKEN ?? '',
   // Optional in-process sync timer (minutes). 0 = off; use Cloud Scheduler instead.
   syncIntervalMinutes: int('SYNC_INTERVAL_MINUTES', 0),
   // Google Calendar sync is on unless CALENDAR_SYNC=off. Meetings with outside attendees are logged

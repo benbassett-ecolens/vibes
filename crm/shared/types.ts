@@ -62,6 +62,16 @@ export interface Company {
   created_at: string
   updated_at: string
   archived_at: string | null
+  // EcoNet link (filled by the nightly roster sync)
+  econet_id: string | null
+  econet_kind: 'var' | 'isv' | null
+  econet_status: string | null
+  econet_licensed_users: number | null
+  econet_active_users: number | null
+  econet_ecosystems: string[]
+  econet_last_sign_in_at: string | null
+  econet_overage_opened_at: string | null
+  econet_synced_at: string | null
   // list-view aggregates
   contact_count?: number
   open_deal_count?: number

@@ -6,7 +6,7 @@ import { useRefData } from '../refdata'
 import { Avatar, ConfirmButton, Field, Modal, useToast } from '../components/ui'
 import type { Contact, Pipeline, Product, Stage, User } from '../../shared/types'
 import { Link } from 'react-router-dom'
-import { BriefingCard, GoogleCard, LogInbox, SlackCard } from '../components/Integrations'
+import { BriefingCard, EconetCard, GoogleCard, LogInbox, SlackCard } from '../components/Integrations'
 import { ImportCard } from '../components/ImportCard'
 import { LinkCard } from '../components/LinkCard'
 import { PRICING_LABEL } from '../../shared/pricing'
@@ -369,6 +369,7 @@ export function SettingsPage() {
           <LogInbox />
           <SlackCard />
           <BriefingCard isAdmin={isAdmin} />
+          <EconetCard isAdmin={isAdmin} />
         </div>
 
         <ProductsCard isAdmin={isAdmin} />

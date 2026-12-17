@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, qs } from '../api'
-import { fmtDateTime, money } from '../format'
+import { fmtDate, fmtDateTime, money, relative } from '../format'
 import { useQuery } from '../hooks'
 import { ActivityComposer } from '../components/ActivityComposer'
 import { CompanyForm, ContactForm, DealForm } from '../components/Forms'
@@ -82,6 +82,20 @@ export function CompanyDetail() {
               {c.notes && <p className="small" style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}>{c.notes}</p>}
             </div>
           </div>
+          {c.econet_id && (
+            <div className="card">
+              <div className="card-h"><h2>EcoNet</h2><span className="muted small right">synced {c.econet_synced_at ? relative(c.econet_synced_at) : '—'}</span></div>
+              <div className="card-b">
+                <dl className="kv">
+                  <dt>Record</dt><dd>{c.econet_kind?.toUpperCase()} · <span className={`badge ${c.econet_status?.startsWith('active') ? 'good' : 'warn'}`}>{c.econet_status}</span></dd>
+                  {c.econet_kind === 'var' && <><dt>Seats</dt><dd>{c.econet_active_users ?? 0} active{c.econet_licensed_users != null ? <> of {c.econet_licensed_users} licensed</> : <span className="muted"> · no licence count set</span>}{c.econet_overage_opened_at && <span className="badge danger" style={{ marginLeft: 6 }}>overage since {fmtDate(c.econet_overage_opened_at)}</span>}</dd></>}
+                  {c.econet_kind === 'isv' && <><dt>Accounts</dt><dd>{c.econet_active_users ?? 0} ISV user{c.econet_active_users === 1 ? '' : 's'}</dd></>}
+                  <dt>Ecosystems</dt><dd>{c.econet_ecosystems?.length ? c.econet_ecosystems.map((e) => <span key={e} className="badge" style={{ marginRight: 4 }}>{e}</span>) : <span className="muted">none yet</span>}</dd>
+                  {c.econet_kind === 'var' && <><dt>Last sign-in</dt><dd>{c.econet_last_sign_in_at ? relative(c.econet_last_sign_in_at) : <span className="muted">never</span>}</dd></>}
+                </dl>
+              </div>
+            </div>
+          )}
           {outcomes.data && (
             <div className="card">
               <div className="card-h"><h2>Outcomes for this client</h2><Link className="small right" to={`/outcomes?client=${c.id}`}>open</Link></div>

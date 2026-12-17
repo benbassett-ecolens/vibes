@@ -35,6 +35,8 @@ SYNC_SCHEDULE="${SYNC_SCHEDULE:-*/10 * * * *}" # Cloud Scheduler cadence for syn
 BRIEFING_SHEET_ID="${BRIEFING_SHEET_ID:-}"     # "Daily Briefing Data" spreadsheet id; the sheet must be shared with the run service account
 BRIEFING_SCHEDULE="${BRIEFING_SCHEDULE:-0 2 * * *}" # daily push of the briefing sheet
 BRIEFING_TZ="${BRIEFING_TZ:-America/Chicago}"
+ECONET_URL="${ECONET_URL:-}"                   # EcoNet's public address; empty = EcoNet sync off (README "EcoNet")
+ECONET_SCHEDULE="${ECONET_SCHEDULE:-30 1 * * *}" # nightly roster pull, before the briefing sheet
 AUDIT_RETENTION_MONTHS="${AUDIT_RETENTION_MONTHS:-12}"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -118,7 +120,7 @@ echo "▶ Deploying Cloud Run service: $SERVICE"
 gcloud run deploy "$SERVICE" --image="$IMAGE" --region="$REGION" --platform=managed \
   --allow-unauthenticated \
   --add-cloudsql-instances="$CONNECTION_NAME" \
-  --set-env-vars="^|^NODE_ENV=production|CLOUD_SQL_CONNECTION_NAME=${CONNECTION_NAME}|DB_USER=${DB_USER}|DB_NAME=${DB_NAME}|ALLOWED_DOMAIN=${ALLOWED_DOMAIN}|ADMIN_EMAILS=${ADMIN_EMAILS}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|APP_BASE_URL=${APP_BASE_URL:-pending}|APP_ENV=${APP_ENV}|AUDIT_RETENTION_MONTHS=${AUDIT_RETENTION_MONTHS}|BRIEFING_SHEET_ID=${BRIEFING_SHEET_ID}|BRIEFING_SERVICE_ACCOUNT=${RUN_SA}" \
+  --set-env-vars="^|^NODE_ENV=production|CLOUD_SQL_CONNECTION_NAME=${CONNECTION_NAME}|DB_USER=${DB_USER}|DB_NAME=${DB_NAME}|ALLOWED_DOMAIN=${ALLOWED_DOMAIN}|ADMIN_EMAILS=${ADMIN_EMAILS}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|APP_BASE_URL=${APP_BASE_URL:-pending}|APP_ENV=${APP_ENV}|AUDIT_RETENTION_MONTHS=${AUDIT_RETENTION_MONTHS}|BRIEFING_SHEET_ID=${BRIEFING_SHEET_ID}|ECONET_URL=${ECONET_URL}|BRIEFING_SERVICE_ACCOUNT=${RUN_SA}" \
   --set-secrets="$SECRET_BINDINGS" \
   --min-instances=0 --max-instances=3 --memory=512Mi --cpu=1 --port=8080 --timeout=900
 
@@ -167,6 +169,14 @@ if [ -n "$BRIEFING_SHEET_ID" ]; then
     gcloud scheduler jobs update http crm-briefing --location="$REGION" --schedule="$BRIEFING_SCHEDULE" --time-zone="$BRIEFING_TZ" --uri="${SERVICE_URL}/api/internal/briefing" --http-method=POST --update-headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" >/dev/null
   else
     gcloud scheduler jobs create http crm-briefing --location="$REGION" --schedule="$BRIEFING_SCHEDULE" --time-zone="$BRIEFING_TZ" --uri="${SERVICE_URL}/api/internal/briefing" --http-method=POST --headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" --attempt-deadline=300s >/dev/null
+  fi
+fi
+if [ -n "$ECONET_URL" ]; then
+  echo "▶ Cloud Scheduler: EcoNet roster sync at '$ECONET_SCHEDULE' ($BRIEFING_TZ)"
+  if gcloud scheduler jobs describe crm-econet --location="$REGION" >/dev/null 2>&1; then
+    gcloud scheduler jobs update http crm-econet --location="$REGION" --schedule="$ECONET_SCHEDULE" --time-zone="$BRIEFING_TZ" --uri="${SERVICE_URL}/api/internal/econet" --http-method=POST --update-headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" --attempt-deadline=600s >/dev/null
+  else
+    gcloud scheduler jobs create http crm-econet --location="$REGION" --schedule="$ECONET_SCHEDULE" --time-zone="$BRIEFING_TZ" --uri="${SERVICE_URL}/api/internal/econet" --http-method=POST --headers="Authorization=Bearer ${SYNC_SECRET_VALUE}" --attempt-deadline=600s >/dev/null
   fi
 fi
 # Keep the legacy job name from the first production deploy in sync too.

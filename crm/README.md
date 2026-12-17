@@ -266,6 +266,32 @@ that account as an editor, the Sheets API must be enabled (the deploy script doe
 `BRIEFING_SHEET_ID` must be set (`deploy/prod.sh` sets it). To point at another sheet, share it
 the same way and change the id.
 
+## EcoNet
+
+EcoNet (the ecolens-ai-innovation-lab/econet repo) is Ecolens's own product for VARs; the two
+platforms are independent and talk nightly. The CRM pulls EcoNet's **partner roster**
+(`GET /api/partner/roster`, EcoNet docs/partner-api.md) at 01:30 Central, before the briefing
+sheet, and from Settings → EcoNet → **Sync now**:
+
+- Every EcoNet VAR and ISV becomes a CRM company of that kind, matched by EcoNet id, then by
+  website domain, then by exact name; one that matches nothing is created with its ecosystems and
+  an "Added from EcoNet" note. Matching never duplicates a company you entered by hand.
+- Each linked company is stamped with EcoNet status, licensed and active seats (ISVs: account
+  count), ecosystems in use and last sign-in. The company page shows an **EcoNet** card, the VAR
+  and ISV lists an **EcoNet** badge, and EcoNet ecosystems are added to the company's (never
+  removed).
+- An open **seat overage** in EcoNet (active users above the licence) creates one task for the
+  company owner, "EcoNet seat overage: …", due in three days, once per alert. A status change
+  (active ↔ inactive) is written to the company's timeline.
+- Settings → EcoNet shows the linked counts and the last runs; each run is in `econet_syncs`.
+
+Auth is keyless: on Cloud Run the service identity mints a Google ID token for EcoNet's address
+and EcoNet accepts the CRM's service account email from its `PARTNER_API_CALLERS` list. Set
+`ECONET_URL` (deploy/prod.sh sets https://econet.ecolens.io); the deploy script then creates the
+`crm-econet` scheduler job (`ECONET_SCHEDULE`, default `30 1 * * *` in `BRIEFING_TZ`). Locally,
+`ECONET_DEV_TOKEN` sends a static bearer instead of an ID token. Migration 028. Code in
+`server/econet/`.
+
 ## Roles
 
 Two roles. **Admins** (Ben, David and Max, set by migration 017) manage products, pipelines and
@@ -547,6 +573,7 @@ POST/PATCH/DELETE /api/pipelines/:id/stages[/:stageId]   POST .../stages/reorder
 GET/POST/DELETE /api/lost-reasons
 GET/POST /api/companies   GET/PATCH /api/companies/:id   POST /api/companies/:id/archive[?restore=true]
 GET/POST /api/contacts    GET/PATCH /api/contacts/:id    POST /api/contacts/:id/archive
+GET /api/econet/status    POST /api/econet/sync (admin)    POST /api/internal/econet (scheduler)
 POST /api/contacts/:id/review (flag)    DELETE /api/contacts/:id/review (admin: keep)    DELETE /api/contacts/:id (admin)    GET /api/contacts/review-queue (admin)
 GET/POST /api/deals       GET /api/deals/board?pipeline_id=…   GET/PATCH/DELETE /api/deals/:id
    list filters: q, owner_id, stage_id, status, deal_type, flag=close_overdue|activity_overdue|no_next_step|rotting

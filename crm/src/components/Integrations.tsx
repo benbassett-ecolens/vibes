@@ -406,3 +406,65 @@ export function BriefingCard({ isAdmin }: { isAdmin: boolean }) {
     </div>
   )
 }
+
+interface EconetStatus {
+  configured: boolean
+  url: string | null
+  linked: Record<string, number>
+  runs: Array<{ id: number; trigger: string; started_at: string; finished_at: string | null; status: string; vars: number; isvs: number; created: number; matched: number; tasks: number; error: string | null }>
+}
+
+/** EcoNet partner roster sync (README "EcoNet"): status, last runs and an admin "Sync now". */
+export function EconetCard({ isAdmin }: { isAdmin: boolean }) {
+  const toast = useToast()
+  const status = useQuery(() => api.get<EconetStatus>('/api/econet/status'), [])
+  const [busy, setBusy] = useState(false)
+  const s = status.data
+  const last = s?.runs[0]
+  const sync = async () => {
+    setBusy(true)
+    try {
+      const r = await api.post<{ vars: number; isvs: number; created: number; matched: number; tasks: number }>('/api/econet/sync')
+      toast(`Synced ${r.vars} VARs and ${r.isvs} ISVs: ${r.created} new companies, ${r.matched} matched, ${r.tasks} overage tasks`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+      await status.refresh()
+    }
+  }
+  return (
+    <div className="card">
+      <div className="card-h"><h2>EcoNet</h2><span className="muted small right">nightly roster pull; VARs and ISVs become companies here</span></div>
+      <div className="card-b">
+        {!s && <div className="muted">Loading…</div>}
+        {s && !s.configured && <div className="error-box">Not configured on the server. Set ECONET_URL to EcoNet's address and list this service's account in EcoNet's PARTNER_API_CALLERS.</div>}
+        {s && s.configured && (
+          <>
+            <dl className="kv" style={{ marginBottom: 12 }}>
+              <dt>EcoNet</dt><dd><a href={s.url ?? '#'} target="_blank" rel="noreferrer">{s.url}</a></dd>
+              <dt>Linked</dt><dd>{(s.linked.var ?? 0)} VARs · {(s.linked.isv ?? 0)} ISVs</dd>
+              <dt>Last sync</dt>
+              <dd>
+                {!last && <span className="muted">never</span>}
+                {last && last.status === 'running' && <span>running since {fmtDateTime(last.started_at)}…</span>}
+                {last && last.status === 'ok' && <span><span className="badge good">ok</span> {relative(last.finished_at ?? last.started_at)} · {last.vars} VARs, {last.isvs} ISVs · {last.created} new, {last.matched} matched, {last.tasks} overage tasks <span className="muted small">({last.trigger})</span></span>}
+                {last && last.status === 'error' && <span><span className="badge danger">failed</span> {relative(last.finished_at ?? last.started_at)} <span className="small">{last.error}</span></span>}
+              </dd>
+            </dl>
+            {isAdmin && <button className="btn sm primary" disabled={busy} onClick={sync}>{busy ? 'Syncing…' : 'Sync now'}</button>}
+            {s.runs.length > 1 && (
+              <details style={{ marginTop: 10 }}>
+                <summary className="small muted">Recent runs</summary>
+                <table className="table" style={{ marginTop: 6 }}>
+                  <thead><tr><th>When</th><th>Trigger</th><th>Status</th><th className="num">VARs</th><th className="num">ISVs</th><th className="num">New</th><th className="num">Tasks</th></tr></thead>
+                  <tbody>{s.runs.map((r) => <tr key={r.id}><td>{fmtDateTime(r.started_at)}</td><td>{r.trigger}</td><td>{r.status === 'error' ? <span className="badge danger" title={r.error ?? ''}>failed</span> : r.status}</td><td className="num">{r.vars}</td><td className="num">{r.isvs}</td><td className="num">{r.created}</td><td className="num">{r.tasks}</td></tr>)}</tbody>
+                </table>
+              </details>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
