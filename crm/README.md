@@ -376,7 +376,8 @@ date, and re-importing skips deals whose title already exists.
 
 A fresh deployment starts with Ecolens's stages: Cold Prospect 5%, Introduction Made 10%, Demo of
 Ecolens 30%, Proposal 50%, Contract Sent 80%, Closed Won, Closed Lost, Deferred 10% (forecast
-"omitted"). Edit names, probabilities, rot limits and order in Settings.
+"omitted") and, last, **Churned** (kind lost: a won customer that later left; migration 029 adds
+it to every pipeline that lacks one). Edit names, probabilities, rot limits and order in Settings.
 
 ## Dark mode
 
